@@ -35,7 +35,7 @@ export const PROXY_BYPASS = '127.0.0.1,localhost';
 
 // 应用文件的 sha256 基线（SAFE-02）。Phase 7 起应用可以改，但每次改应用都要在同一次提交里
 // 有意识地更新这个基线；没更新时 SAFE-02 会失败。
-export const APP_SHA256 = '43a7dec0510f64a00444c036c4a05365498c543709ae9dca2fc85c4e07f111e0';
+export const APP_SHA256 = 'fa7ca236c84795712eaae06b6cd762704593099cd90a8775b4942663c5d19a3c';
 
 // 合成数据标记：tests/fixtures 下的每个文件都必须带它（SAFE-03）
 export const SYNTHETIC_MARKER = '_synthetic';

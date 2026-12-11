@@ -215,10 +215,10 @@ Phase 12 的云端用例（编辑计划页）同样只在 `npm run test:cloud` �
   - `tests/cloud/plan-archive-view.spec.ts`：读侧——服务器上的计划带归档的组、任务、力量项时，目标页主列表隐藏它们、其余的组按 P1、P2… 自动编号、底部「已归档」区灰色只读；日面板、时间线、日历 CSV 的组标签（P 编号、归档组的组名、找不到组的待办显示“未知目标组”）；归档任务的完成记录照常显示、不计入分类计数，截止提醒不再出现在日历和日历 CSV 里；找不到组的自定义待办（WR-02）列在「已归档」区、可以删除。
   - `tests/cloud/plan-editor.spec.ts`：入口和外壳——改组名保存后服务器和另一台设备都更新（D-10）；有未保存修改时从标签页、返回键、放弃按钮离开都先确认，没有修改直接离开；关闭页面时的浏览器离开提示（beforeunload）；退出和重新登录前先确认；编辑期间到达的远端更新挂起、用无按钮的横幅提示、离开后再应用；在 `#plan` 上刷新后等对账完成再打开新草稿；读不出来的账号计划先留底（可下载）再替换；保存时上传失败自动重试、服务器上只落一份。
   - `tests/cloud/plan-editor-groups.spec.ts`：组和任务——新增的组和任务拿到新的 `g-`、`t-` id，已有 id 不变；上移下移只在自己的列表里动，保存后目标页按新顺序编号；删除没有进度的项直接从草稿移除并给撤销，有进度的项先询问再归档；空的组名或任务文字阻止保存、错误显示在字段旁并展开卡片；添加按钮停在 20 个组和每组 50 项任务；带标记的计划文字在编辑页里按文本显示；编辑后导出的备份再导入，每条任务进度仍在对的任务上。
-  - `tests/cloud/plan-editor-fit.spec.ts`：健身分区——每周健身目标、健身备注和新力量项保存后目标页和本周页显示新值；力量项和健身目标的数值超出规则时阻止保存、力量项停在 8 个；已有计划里不合编辑规则的值照原样显示、编辑页立刻标出并阻止保存（所有者决定：数值规则只在编辑页）；删除没有历史的力量项给撤销，有历史的先询问再归档；基础预设标签按类别增改排序删除，重复或空标签阻止保存，用户自己的记一笔标签不动，两层都有的标签只显示一次。
+  - `tests/cloud/plan-editor-fit.spec.ts`：健身分区——每周健身目标、健身备注和新力量项保存后目标页和本周页显示新值；力量项和健身目标的数值超出规则时阻止保存、力量项停在 8 个；已有计划里不合编辑规则的值照原样显示、编辑页立刻标出并阻止保存（所有者决定：数值规则只在编辑页）；删除没有历史的力量项给撤销，有历史的先询问再归档；基础预设标签按类别增改排序删除，重复或空标签阻止保存，用户自己的记一笔标签不动，两层都有的标签只显示一次；力量项的「自重动作」勾选框随计划保存，引体没有这个字段时显示为勾上，取消勾选保存成明确的 false（quick-261208-wrm）。
   - `tests/cloud/plan-editor-archive.spec.ts`：编辑页的「已归档」区——恢复归档的任务（回到组末尾，进度和截止提醒都在）；彻底删除归档的任务、组或力量项要再确认一次并写明损失，保存后进度、自定义待办、力量历史才被删；归档的组带着它的自定义待办，单独归档的任务在组恢复时仍归档，列表满时恢复按钮禁用；清空后的空计划卡片、本周页提示和“载入示例计划”（新 id）。
   - `tests/cloud/plan-editor-sync.spec.ts`：同时编辑——别的设备在编辑期间保存了计划时草稿不变、显示提示，保存时三选一（覆盖、采用新版本、返回）；覆盖时对方的版本在本机留底、可下载为计划留底文件；采用新版本丢掉草稿；D-08 复查——草稿里移除的项在别的设备上刚有了进度时，先列出再选择归档或连同进度删除；断网和登录过期时保存按钮不可用、草稿保留；超过 4 MB 容量的计划不保存并提示；同一浏览器另一个标签页保存了计划时，这个标签页的编辑页也出提示。
-- **默认套件的一个 spec：** `tests/e2e/goals/plan-entry.spec.ts` 一条用例：本地版没有「编辑计划」入口，`#plan` 显示目标页（D-13）。另外 `tests/e2e/data/plan-normalize.spec.ts` 加了四条 normalizePlan 的单元用例（归档字段和空计划、数量上限和 id、力量项和健身目标的规则）。
+- **默认套件的一个 spec：** `tests/e2e/goals/plan-entry.spec.ts` 一条用例：本地版没有「编辑计划」入口，`#plan` 显示目标页（D-13）。另外 `tests/e2e/data/plan-normalize.spec.ts` 加了四条 normalizePlan 的单元用例（归档字段和空计划、数量上限和 id、力量项和健身目标的规则）。quick-261208-wrm 又加了一条 PLAN-05 用例：力量项的 `bw`（自重动作）只接受布尔值，别的类型整份拒绝，不写就没有这个键，示例计划的引体是 `bw: true`、起始值 60、目标 100。
 - **`tests/support/plan-editor.ts`（编辑页 helper）：** `openEditor`、`card(page, key)`、`expand`、`field`、`act`、`savePlan`、`discardPlan`、`readEditor`。它和 `goals.ts` 一样只依赖 `@playwright/test` 和 `./strings`。
 - **编辑页用例的写法：**
   - 字段按 `data-pefield` 的键定位：`g:<组 id>:name`（组名）、`t:<任务 id>:text`（任务文字）、`l:<力量项 id>:target`（力量目标，同一张卡里还有 `:n`、`:unit`、`:def`、`:note`）、`fit:min` 和 `fit:max`（每周健身目标，另有 `fit:note`）、`p:<类别键>:<序号>`（基础预设标签）。卡片按 `data-key`（`g:<id>`、`l:<id>`）取。
@@ -256,18 +256,19 @@ Phase 15 给应用加了第五个标签「健身」：记录区（记一次训�
   - `charts-data.spec.ts`：趋势图的纯函数（`seriesOf`、`cardioWeeks`、`niceMax`、`rangeStart`）。
   - `log.spec.ts`：记录区（加动作、填组、校验、保存、草稿、换日期、删除）。
   - `charts.spec.ts`：趋势图的画法（折线、目标线、读数、翻页、指标和范围、数据表、有氧周图）。
-  - `goals.spec.ts`：力量目标卡和本周训练块（当前值由训练算出、进度条、本周天数）。
+  - `goals.spec.ts`：力量目标卡和本周训练块（当前值是训练里估算最高的一组、进度条、本周天数）。quick-261208-wrm 起，`goals.spec.ts`、`charts-data.spec.ts`、`charts.spec.ts` 和 `units.spec.ts` 里的期望按估算 PB 改过：卡片大数字、默认指标、Wathan 数值，引体示例的起始值 60 和目标 100。
   - `history.spec.ts`：训练历史（按月、每次 20 条、展开、编辑、删除加撤销）。
   - `views.spec.ts`：本周、日历、日面板、时间线里的训练行和它们打开健身页的行为。
+  - `pb.spec.ts`（quick-261208-wrm，9 条）：估算 PB 和体重。Wathan 公式 `pbOf`（一次等于实际重量、不封顶）、自重标记 `isBw`（没写字段时只有 id 为 pull 的算）和体重查找 `bodyAt`（先取当天及之前最近一条，再取之后最早一条，晚于今天的不算）；`liftNow` 取所有训练里估算最高的一组；`normalize` 和 `importProblem` 对 `state.body` 的处理和写入函数；记一次体重让引体从次数变成估算总重量的主流程；记录区体重一行按所选单位输入、范围错误、清空删除加撤销；`seriesOf` 的估算点、手填点按 1 次、自重动作有体重时三个指标都按体重加配重、没有体重时三个指标都看次数；卡片的数等于全部范围估算曲线的最高点；图表页默认估算 PB 和说明文字；体重不高于目标时提示改成总重量（`tgtLow`）。
   - `units.spec.ts`：重量单位 kg | lb（8 条）：单位纯函数和来回换算的穷举性质、`normalize` 与备份识别、开关与力量目标卡、用 lb 输入的保存和重新打开（含未保存草稿跟着换）、次数项和 lbs 力量项、训练历史和趋势图、375 px、导出导入。
 - **云端 spec（`tests/cloud/`）：**
-  - `fitness-sync.spec.ts`：训练按 `wo:<日期>` 上传、第二台设备看到同一行；备份和导入带训练；两台设备不同日子都保留、同一天以后保存的为准；一台设备保存后另一台不刷新就出现（含草稿保留）；一台设备切换重量单位后，另一台不刷新就换成同一单位，未保存的草稿跟着换。
+  - `fitness-sync.spec.ts`：训练按 `wo:<日期>` 上传、第二台设备看到同一行；备份和导入带训练；两台设备不同日子都保留、同一天以后保存的为准；一台设备保存后另一台不刷新就出现（含草稿保留）；一台设备切换重量单位后，另一台不刷新就换成同一单位，未保存的草稿跟着换；一台设备记的体重随 state 上传，另一台不刷新就显示估算总重量（quick-261208-wrm）。
   - `fitness-log.spec.ts`：空计划的说明和入口、草稿在远端更新和刷新后保留、离线保存、对账门控下记录区的写入控件是真 disabled。
   - `plan-editor-cardio.spec.ts`：编辑计划页的有氧项（名称、备注、每次目标、校验、上限 20、删除、归档、恢复、彻底删除）。
 - **其他 spec 里的健身页部分：** `tests/e2e/security/escaping.spec.ts`（恶意训练和有氧项名称，绕过入口检查的渲染，源码门槛加了 Phase 15 的字段）、`tests/e2e/security/state-validation.spec.ts`（本机存着的坏训练载入时修正、带坏训练的备份整份拒绝）、`tests/e2e/narrow/narrow.spec.ts`（375 px 五个标签一行、健身页单列）、`tests/cloud/csp.spec.ts`（严格 CSP 下走完五个视图）。
 - **helper（`tests/support/fitness.ts`）：** 操作有 `gotoFitness`、`flAddLift`、`flAddCardio`、`flFillSet`、`flFillCardio`、`flSave`、`flCopySet`、`flDeleteSet`、`flRemoveEx`、`setMetric`、`setRange`；读回有 `readFl`（记录区草稿）、`readCharts`（每张折线图的点、读数、数据表）、`readCardioChart`、`readPager`、`readLiftGoals`（力量目标卡）、`readFitWeek`（本周训练块）、`readHistory`（训练历史）、`readWeekWo`（本周页某天的训练行）、`savedWorkouts`、`hasWoDraft`、`fcStyled`。读回只返回文字、布尔和数，不返回元素句柄。
 - **数据形状：** `state.workouts[<日期>] = { lifts: [{ id, sets: [{ w, r }] }], cardio: [{ id, m, d? }] }`，只在非空时出现（一天的两个数组都空就去掉这一天，最后一天也没有时连 `workouts` 键一起去掉）。计划里可选的 `cardio`：`[{ id, n, note, target? }]`，id 以 `r-` 开头，示例计划有 `r-run`、`r-bike`、`r-walk`。力量项的当前值完全由训练算出，没有训练时回落到手填的 `state.lifts`。
-- **键名：** 同步键 `wo:<日期>`（每一天一个键，经 commit 重放合并）；本机草稿键 `usj:v2:<用户 id>:wodraft`（随账号清理，退出登录时删）；设备偏好 `usj:fit:range`（趋势图范围）和 `usj:fit:note`（健身说明展开状态），不随账号清理；编辑页字段键新增 `r:<id>:n`、`r:<id>:note`、`r:<id>:tv`；示例挑选对话框的有氧项复选框键是 `r:<示例有氧项 id>`；账号 state 的 `wu`（`"kg"` 或 `"lb"`，没有就是 kg，其他值被 `normalize` 丢掉）用同步键 `wu`。
+- **键名：** 同步键 `wo:<日期>`（每一天一个键，经 commit 重放合并）；本机草稿键 `usj:v2:<用户 id>:wodraft`（随账号清理，退出登录时删）；设备偏好 `usj:fit:range`（趋势图范围）和 `usj:fit:note`（健身说明展开状态），不随账号清理；编辑页字段键新增 `r:<id>:n`、`r:<id>:note`、`r:<id>:tv`；示例挑选对话框的有氧项复选框键是 `r:<示例有氧项 id>`；账号 state 的 `wu`（`"kg"` 或 `"lb"`，没有就是 kg，其他值被 `normalize` 丢掉）用同步键 `wu`；账号 state 的 `body`（`{YYYY-MM-DD: kg}`，kg 固定存储，每条 20 到 300，`normalize` 丢掉不合格的条目）用同步键 `body:<日期>`（每一天一个键）；计划里力量项的可选布尔 `bw`（自重动作，不写就不是自重动作，只有 id 恰好是 `pull` 的按自重处理，写了别的类型整份计划被拒绝）。
 - **被删除和被取代的：** 目标页手填力量值的五条 GOAL-02 用例按 D-15 删除；helper `readLifts` 和 `liftHistoryEquals` 已由 `readLiftGoals` 和趋势图读点（`readCharts`）取代。
 - **同步规则（两台设备）：** 一台设备的上传被服务器错误（5xx）挡住时，联网后会在对方的新版本上重放自己的按天写入，两边的日子都保留；真正断网（连接被拒）后应用不再确定自己的操作记录完整，走 Phase 10 的 D-03（整份上传、对方的版本留底，见「Phase 10 的已知限制」）。所以跨设备用例用 503 而不是拒绝连接来制造“A 暂时传不上去”。
 - **注入检测器的例外：** `escaping.spec.ts` 的检测器不把健身页自己画的 `#fh` 下的 `details.fh-item`、`#fc` 下的 `details.fc-data` 和 `.fc-pl` 下的 `svg.fc-svg` 当作外来元素，用例另外断言它们的个数；注入的同类元素在别处仍会被发现。

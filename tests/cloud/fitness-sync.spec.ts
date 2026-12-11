@@ -13,10 +13,14 @@ import {
   IMPORT_REPLACE_LEGACY,
   IMPORT_REPLACE_PLAN,
   IMPORT_UNDO_NOTE,
+  FW_NEED,
+  FW_TGT_LOW,
   TAB_LABELS,
   TOAST_IMPORTED,
   TOAST_UNDONE,
   fitRow,
+  fwPb,
+  fwPbBwSet,
   importCurrentLine,
   importLogsLine,
   importMoreLine,
@@ -28,7 +32,7 @@ import { fullBackup, legacyBackup, planOnlyFile } from '../support/backup-files'
 import { confirmCancel, confirmOk, readConfirm } from '../support/confirm';
 import { chooseImportFile, jsonImportFile } from '../support/import-file';
 import { expectToast } from '../support/toast';
-import { flAddLift, flFillSet, flSave, gotoFitness, readCharts, readFl, readHistory, readLiftGoals, readWeekWo } from '../support/fitness';
+import { flAddLift, flBodyFill, flFillSet, flSave, gotoFitness, readCharts, readFl, readHistory, readLiftGoals, readWeekWo } from '../support/fitness';
 import { syntheticPlan, syntheticState } from '../support/cloud-data';
 
 test.use({ acceptDownloads: true });
@@ -474,6 +478,43 @@ test('FIT-UNIT the weight unit chosen on one device is uploaded with the state a
     await expect
       .poll(() => JSON.stringify(app.fake.lastState(0)?.workouts?.[FROZEN_TODAY]?.lifts ?? null), { message: '等待 B 的训练上传' })
       .toBe(JSON.stringify([{ id: 'l-fu1', sets: [{ w: 20, r: 8 }] }]));
+  } finally {
+    await second.context.close();
+  }
+});
+
+test('FIT-PB a body weight recorded on one device is uploaded with the state and the other device shows the estimated total without a reload', async ({
+  app,
+  page,
+  browser,
+  guard,
+}) => {
+  const plan: any = syntheticPlan('fb', 1);
+  plan.lifts[0].bw = true;
+  const state = syntheticState('fb', { workouts: { '2026-03-16': { lifts: [{ id: 'l-fb1', sets: [{ w: 0, r: 10 }] }], cardio: [] } } });
+  await app.open({ mode: 'cloud', seed: state, plan, login: 0 });
+  const second = await openDevice({ browser, guard, fake: app.fake });
+  try {
+    const sp = second.page;
+    await second.app.open({ mode: 'cloud', login: 0 });
+    await gotoFitness(page);
+    await gotoFitness(sp);
+    await expect.poll(() => app.fake.connectionCount(), { message: '两台设备都订阅了实时事件' }).toBe(2);
+
+    // 还没有体重：B 的卡片是 0，提示记一次体重
+    const cardOf = async (p: Page) => (await readLiftGoals(p, ['l-fb1'])).find((g) => g.lift === 'l-fb1');
+    expect((await cardOf(sp))?.value, 'device B before the body weight').toBe('0');
+    expect((await cardOf(sp))?.captions, 'device B asks for a body weight').toContain(FW_NEED);
+
+    // A 在记录区记 70 kg：随 state 上传
+    await flBodyFill(page, '70');
+    await expect.poll(() => app.fake.lastState(0)?.body?.[FROZEN_TODAY] ?? null, { message: '等待体重上传到 state 文档' }).toBe(70);
+
+    // B 不刷新：卡片是估算总重量 94.3，估算依据写明体重；合成计划的目标 20 低于体重，所以带「目标不高于体重」的提示
+    await expect.poll(async () => (await cardOf(sp))?.value, { message: 'device B shows the estimated total' }).toBe('94.3');
+    const caps = (await cardOf(sp))?.captions ?? [];
+    expect(caps, 'estimate basis names the body weight').toContain(fwPb('3月16日', fwPbBwSet(null, 10, '70', 'kg')));
+    expect(caps, 'target below the body weight is flagged').toContain(FW_TGT_LOW);
   } finally {
     await second.context.close();
   }

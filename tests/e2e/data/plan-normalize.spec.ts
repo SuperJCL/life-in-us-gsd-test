@@ -557,3 +557,38 @@ test('PLAN-05 the sample plan carries the frozen cardio ids r-run, r-bike and r-
   const used = planUsedIds(DEFAULT_PLAN);
   for (const id of ['r-run', 'r-bike', 'r-walk']) expect(used.has(id), `planUsedIds 含 ${id}`).toBe(true);
 });
+
+test('PLAN-05 normalizePlan keeps a boolean bodyweight flag on lifts, rejects any other value and leaves it out when absent (quick-261208-wrm)', async () => {
+  const { DEFAULT_PLAN, normalizePlan } = loadAppPure(NAMES);
+  const base = (): any => JSON.parse(JSON.stringify(DEFAULT_PLAN));
+  const norm = (p: unknown) => plain(normalizePlan(p));
+  const has = (o: any, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+  // 示例计划原样通过，引体是自重动作，起始值和目标值按总重量写
+  expect(norm(base()), '示例计划应当原样通过').toEqual(base());
+  const pull = base().lifts.find((l: any) => l.id === 'pull');
+  expect([pull.def, pull.target, pull.bw], '示例计划的引体').toEqual([60, 100, true]);
+
+  // true 和 false 原样保留
+  const flags = base();
+  flags.lifts.find((l: any) => l.id === 'bench').bw = true;
+  flags.lifts.find((l: any) => l.id === 'pull').bw = false;
+  const kept = norm(flags);
+  expect(kept, 'bw 为布尔值的计划应当被接受').not.toBeNull();
+  expect([kept.lifts.find((l: any) => l.id === 'bench').bw, kept.lifts.find((l: any) => l.id === 'pull').bw], 'true 和 false 原样保留').toEqual([true, false]);
+
+  // 没有这个字段的力量项规整后也没有这个键（旧计划逐字不变）
+  const old = base();
+  delete old.lifts.find((l: any) => l.id === 'pull').bw;
+  const oldOut = norm(old);
+  expect(has(oldOut.lifts.find((l: any) => l.id === 'pull'), 'bw'), '缺省的 bw 不补键').toBe(false);
+  expect(has(oldOut.lifts.find((l: any) => l.id === 'bench'), 'bw'), '没写 bw 的力量项没有 bw 键').toBe(false);
+  expect(oldOut, '旧计划原样通过').toEqual(old);
+
+  // 不是布尔值：整份计划拒绝
+  for (const [name, v] of [['字符串', 'yes'], ['数字 1', 1], ['null', null]] as const) {
+    const bad = base();
+    bad.lifts[0].bw = v;
+    expect(norm(bad), `bw 是${name}时整份计划被拒绝`).toBeNull();
+  }
+});

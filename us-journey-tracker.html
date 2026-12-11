@@ -475,6 +475,8 @@ dialog#confirm .ed-h h3{font-family:var(--serif);font-weight:600;font-size:16px;
 .fl-bw input{width:min(120px,100%)}
 .fl-bw .fl-cap{flex:1 1 200px}
 .fl-bw .pe-err{flex:1 0 100%}
+.pe-chk{display:inline-flex;align-items:flex-start;gap:8px;margin:0 0 12px;font-size:14px;line-height:1.5}
+.pe-chk input{flex:none;margin:3px 0 0}
 .fl-sec{border:0;margin:16px 0 0;padding:0;min-width:0}
 .fl-sec>legend{padding:0;margin-bottom:8px;font-size:12px;font-weight:600;color:var(--muted)}
 .fl-ex,.fl-cd{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:12px;padding:12px;margin:0 0 16px;min-width:0}
@@ -773,7 +775,7 @@ const DEFAULT_PLAN={v:1,
     {id:"bench",n:"卧推",unit:"kg",def:20,target:40,note:"按组记录最大完成重量，动作标准再加重"},
     {id:"squat",n:"深蹲",unit:"kg",def:25,target:50,note:"蹲到大腿与地面平行，稳定后再逐步加重"},
     {id:"dead",n:"硬拉",unit:"kg",def:50,target:100,note:"背部保持平直，每次只小幅增加重量"},
-    {id:"pull",n:"引体",unit:"kg",def:60,target:100,note:"记录每组附加的配重，徒手完成时记 0"}],
+    {id:"pull",n:"引体",unit:"kg",bw:true,def:60,target:100,note:"记录每组附加的配重，徒手完成时记 0"}],
   cardio:[
     {id:"r-run",n:"跑步",note:"以能轻松说话的速度为准",target:{kind:"km",v:5}},
     {id:"r-bike",n:"骑行",note:"记下骑行的总时长，路线随意",target:{kind:"km",v:10}},
@@ -804,7 +806,8 @@ function normalizePlan(p){
     if(!pObj(l)||!pStr(l.id)||!LIFT_ID_RE.test(l.id)||lids.has(l.id)||!pStr(l.n)||!pStr(l.unit)||!pNum(l.def)||!pNum(l.target)||l.target<=0)return null;
     if(l.note!==undefined&&!pStr(l.note))return null;
     if(l.archived!==undefined&&typeof l.archived!=="boolean")return null;
-    lids.add(l.id);const o={id:l.id,n:l.n,unit:l.unit,def:l.def,target:l.target,note:l.note===undefined?"":l.note};if(l.archived!==undefined)o.archived=l.archived;lifts.push(o);
+    if(l.bw!==undefined&&typeof l.bw!=="boolean")return null;
+    lids.add(l.id);const o={id:l.id,n:l.n,unit:l.unit,def:l.def,target:l.target,note:l.note===undefined?"":l.note};if(l.archived!==undefined)o.archived=l.archived;if(l.bw!==undefined)o.bw=l.bw;lifts.push(o);
   }
   /* Phase 15（D-02）：有氧项是可选的，旧计划没有 cardio 键照样合格；id 过 CARDIO_ID_RE 且不重复，target 是 {kind:"km"|"min",v>0}；只在非空时输出 cardio（空计划逐字比较和旧用例的深度相等不受影响） */
   if(p.cardio!==undefined&&!Array.isArray(p.cardio))return null;
@@ -1005,6 +1008,12 @@ function liftNow(s,L,t){
   const have=new Set(D.days.map(x=>x.date));
   D.hist.forEach(h=>{if(have.has(h.date))return;const pb={date:h.date,w:h.a,r:1,old:true};if(h.b!==undefined)pb.b=h.b;take(h.v,pb)});
   return {v:best.v,date:last.date,bare:false,reps:0,est:true,need:false,pb:best.pb};
+}
+/* 自重动作的目标不高于（t 当天及以前最近的）体重（换成力量项自己的单位）：「体重 + 配重」的单次最大不可能低于体重，说明这个目标还是旧的配重口径；只用来在卡片上提示，不改计划 */
+function tgtLow(s,L,t){
+  if(!isObj(L)||!isBw(L))return false;
+  const k=wuKind(L.unit),b=bodyAt(s,t,t);
+  return !!k&&typeof L.target==="number"&&isFinite(L.target)&&b!==null&&L.target<=woR2(wuConv(b.kg,"kg",k));
 }
 /* 趋势图（15-03）的取点和刻度，都是纯函数：只读参数、不碰 DOM。range 是 "1m"|"3m"|"6m"|"1y"|"all"，t 是今天（YYYY-MM-DD） */
 /* 时间范围起点：今天往前 1 / 3 / 6 / 12 个日历月的同一天（那个月没有这一天就取它的最后一天）；"all" 返回 null；不认识的值当 "1m" */
@@ -2716,7 +2725,7 @@ const T_FIT_ROW=s=>"健身 · "+s,T_FIT_ROW_ARIA=s=>"打开健身页查看这次
 const T_FW_TITLE="本周训练和力量目标",T_FW_DAYS="本周训练",T_FW_DAY_UNIT="天",T_FW_GOAL=(a,b)=>"目标 "+a+"～"+b+" 天",T_FW_REACHED="已达到目标",T_FW_DAYS_ARIA=(d,ws)=>"本周训练 "+d+" 天："+ws.join("、"),T_FW_DAYS_NONE="本周还没有训练";
 const T_FW_NOTE_BTN="健身说明",T_FW_LIFTS="力量目标",T_FW_TARGET=(t,u)=>"目标 "+t+" "+u,T_FW_PCT=n=>n+"%",T_FW_LAST=d=>"最近一次训练："+d,T_FW_NO_TRAINING="还没有训练记录",T_FW_BW=n=>"徒手完成，最多 "+n+" 次",T_FW_BAR_ARIA=n=>n+"进度";
 /* quick-261208-wrm：估算依据一行（T_FW_PB，d 是 md() 的日期，s 是那一组的文字）、体重一行的文字。自重动作还没有体重时 T_FW_NEED 提示记一次体重 */
-const T_FW_PB=(d,s)=>"估算依据："+d+"　"+s,T_FW_PB_SET=(w,r)=>w+" × "+r,T_FW_PB_BWSET=(a,r,b,u)=>(a===null?T_FL_BW:"配重 "+a+" "+u)+" × "+r+"（体重 "+b+" "+u+"）",T_FW_PB_HAND="以前手填的记录",T_FW_NEED="记一次体重后，才能按「体重 + 配重」估算";
+const T_FW_PB=(d,s)=>"估算依据："+d+"　"+s,T_FW_PB_SET=(w,r)=>w+" × "+r,T_FW_PB_BWSET=(a,r,b,u)=>(a===null?T_FL_BW:"配重 "+a+" "+u)+" × "+r+"（体重 "+b+" "+u+"）",T_FW_PB_HAND="以前手填的记录",T_FW_NEED="记一次体重后，才能按「体重 + 配重」估算",T_FW_TGT_LOW="目标不高于体重，可能还是按配重填的，可以在「编辑计划」里改成「体重 + 配重」的总重量";
 const T_FL_BW_LBL=u=>"当天体重（"+u+"）",T_FL_BW_HAVE="自重动作按这个体重加配重估算。",T_FL_BW_NEAR=(d,v,u)=>"这天没记体重，按 "+d+" 的 "+v+" "+u+" 估算。",T_FL_BW_NONE="还没有体重记录：记一次，自重动作才能按「体重 + 配重」估算。";
 const T_FL_BW_SAVED=d=>"已记下"+d+"的体重",T_FL_BW_DELETED=d=>"已删除"+d+"的体重",T_FL_BW_ERR=(a,b,u)=>"体重要在 "+a+" 到 "+b+" "+u+" 之间";
 /* fl 是记录区的一次会话 {date,draft,orig,seen,tried}：draft 是输入框里的字符串（形状同 woFromDraft 的参数），orig 是载入时 draft 的 JSON，用来判断有没有未保存的改动；seen 是失去过焦点的字段键，tried 是点过保存；点「保存训练」才写进 state.workouts */
@@ -2968,7 +2977,7 @@ function renderFw(){
     return `<div class="fw-lift k-fit" data-lift="${esc(L.id)}"><p class="fw-ln">${esc(L.n)}</p><p class="fw-lv">${esc(wuMain(v.v,L.unit,u))}<small> ${esc(wuLbl(L.unit,u))}</small>${wuAltH(n,L.unit,u)}</p><p class="fw-tg">${esc(T_FW_TARGET(wuMain(L.target,L.unit,u),wuLbl(L.unit,u)))}${wuAltH(L.target,L.unit,u)}</p>
       ${v.need?"":`<div class="fw-bar" role="progressbar" aria-label="${esc(T_FW_BAR_ARIA(L.n))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i data-w="${pct}"></i></div>
       <p class="fw-cap">${esc(T_FW_PCT(Math.round(pct)))}${done?"　"+esc(T_FW_REACHED):""}</p>`}
-      <p class="fw-cap">${esc(v.date?T_FW_LAST(md(v.date)):T_FW_NO_TRAINING)}</p>${v.est?`<p class="fw-cap">${esc(T_FW_PB(md(v.pb.date),pbT))}</p>`:""}${v.bare?`<p class="fw-cap">${esc(T_FW_BW(v.reps))}</p>`:""}${v.need?`<p class="fw-cap">${esc(T_FW_NEED)}</p>`:""}${L.note?`<p class="fw-cap">${esc(L.note)}</p>`:""}</div>`}).join("");
+      <p class="fw-cap">${esc(v.date?T_FW_LAST(md(v.date)):T_FW_NO_TRAINING)}</p>${v.est?`<p class="fw-cap">${esc(T_FW_PB(md(v.pb.date),pbT))}</p>`:""}${v.bare?`<p class="fw-cap">${esc(T_FW_BW(v.reps))}</p>`:""}${v.need?`<p class="fw-cap">${esc(T_FW_NEED)}</p>`:""}${tgtLow(state,L,today())?`<p class="fw-cap">${esc(T_FW_TGT_LOW)}</p>`:""}${L.note?`<p class="fw-cap">${esc(L.note)}</p>`:""}</div>`}).join("");
   const note=plan.fitNote,nopen=fwNoteIsOpen(),refocus=document.activeElement&&document.activeElement.id==="fwNoteBtn";
   $("fw").innerHTML=`<div class="fw-head"><h3 id="fw-title" class="sr-only">${T_FW_TITLE}</h3>${note?`<button type="button" class="ghost" id="fwNoteBtn" data-fit-ro aria-expanded="${nopen}" aria-controls="fw-note"><span class="fw-chev" aria-hidden="true"></span>${T_FW_NOTE_BTN}</button>`:""}</div>${note?`<p id="fw-note" class="fw-note"${nopen?"":" hidden"}>${esc(note)}</p>`:""}
     <div class="fw-days" role="group" aria-labelledby="fw-days-t"><h4 id="fw-days-t" class="fw-sub">${T_FW_DAYS}</h4>
@@ -3501,7 +3510,7 @@ const T_PE_ARCH_NO="不归档",T_PE_ARCH_TASK_TITLE="归档这个任务？",T_PE
 const T_PE_ARCH_TASK_BODY="归档后它会变灰，放到目标页底部的「已归档」里，不能再勾选；日历和时间线里的完成记录照常显示。",T_PE_ARCH_DUE_NOTE="它在日历上的截止提醒也会先隐藏，恢复后回来。",T_PE_ARCH_GROUP_BODY="整组会变灰，放到目标页底部的「已归档」里，自定义待办跟着一起归档；日历和时间线里的完成记录照常显示。",T_PE_ARCH_RESTORE="可以在编辑页的「已归档」里恢复。点「保存计划」后生效。";
 const PE_ERR={cname:"请填写有氧项名称",ctarget:"目标要大于 0",climit:`有氧项最多 ${PLAN_MAX.cardio} 个，请先删掉或归档多余的`,gname:"请填写目标组名称",ttext:"请填写任务内容",lname:"请填写力量项名称",lunit:"请填写单位",ltarget:"目标值要大于 0",ldef:"起始值不能小于 0",fitint:"请填 0 到 7 之间的整数",fitorder:"最少天数不能大于最多天数",tag:"请填写标签内容",tagdup:"这个分类里已经有这个标签了",glimit:`目标组最多 ${PLAN_MAX.groups} 个，请先删掉或归档多余的`,tlimit:`每组最多 ${PLAN_MAX.tasks} 项任务，请先删掉或归档多余的`,llimit:`力量项最多 ${PLAN_MAX.lifts} 个，请先删掉或归档多余的`,taglimit:`每个分类最多 ${PLAN_MAX.tags} 个标签，请先删掉多余的`,nlong:`名称最多 ${PLAN_MAX.name} 个字`,tlong:`任务内容最多 ${PLAN_MAX.text} 个字`,ulong:`单位最多 ${PLAN_MAX.unit} 个字`,taglong:`标签最多 ${PLAN_MAX.tag} 个字`},T_PE_LIM_GROUPS="最多 20 个",T_PE_LIM_TASKS="最多 50 项";
 const T_PE_BAD=n=>"有 "+n+" 处要改",T_PE_HINT_ERRORS=n=>"有 "+n+" 处需要修改，已标在对应位置";
-const T_PE_FIT_TITLE="健身",T_PE_FIT_GOAL_TITLE="每周健身目标",T_PE_FIT_MIN="最少",T_PE_FIT_MAX="最多",T_PE_FIT_NOTE="健身说明",T_PE_DAY_UNIT="天",T_PE_LIFTS_TITLE="力量项",T_PE_ADD_LIFT="＋ 添加力量项",T_PE_UNIT_EXAMPLE="例如 kg、次",T_PE_LIFT_UNIT="单位",T_PE_LIFT_TARGET="目标值",T_PE_LIFT_DEF="默认起始值",T_PE_LIVE_ADDED_LIFT="已添加：新的力量项";
+const T_PE_FIT_TITLE="健身",T_PE_FIT_GOAL_TITLE="每周健身目标",T_PE_FIT_MIN="最少",T_PE_FIT_MAX="最多",T_PE_FIT_NOTE="健身说明",T_PE_DAY_UNIT="天",T_PE_LIFTS_TITLE="力量项",T_PE_ADD_LIFT="＋ 添加力量项",T_PE_UNIT_EXAMPLE="例如 kg、次",T_PE_LIFT_UNIT="单位",T_PE_LIFT_TARGET="目标值",T_PE_LIFT_DEF="默认起始值",T_PE_LIFT_BW="自重动作：按「体重 + 配重」估算，目标值和起始值也按总重量填",T_PE_LIVE_ADDED_LIFT="已添加：新的力量项";
 const T_PE_CD_TITLE="有氧项",T_PE_ADD_CARDIO="＋ 添加有氧项",T_PE_LIM_CARDIO=`最多 ${PLAN_MAX.cardio} 个`,T_PE_CD_GOAL="每次目标",T_PE_CD_KIND={none:"不设目标",km:"每次距离",min:"每次时长"},T_PE_CD_TV_KM="目标距离（公里）",T_PE_CD_TV_MIN="目标时长（分钟）",T_PE_CD_EVERY_KM=v=>"每次 "+v+" 公里",T_PE_CD_EVERY_MIN=v=>"每次 "+v+" 分钟",T_PE_CD_NONE="没有目标",T_PE_DEL_CARDIO="删除这个有氧项",T_PE_LIVE_ADDED_CARDIO="已添加：新的有氧项";
 const T_PE_DEL_LIFT="删除这个力量项",T_PE_LIM_LIFTS="最多 20 个",T_PE_ARCH_LIFT_TITLE="归档这个力量项？",T_PE_ARCH_LIFT_YES="归档力量项",T_PE_ARCH_LIFT_BODY="归档后它不再出现在健身页的记录和趋势图里，只在目标页底部的「已归档」里保留历史；训练历史里的旧记录照常保留。";
 const T_PE_PRESETS_TITLE="基础预设标签",T_PE_PRESETS_NOTE="这里改的是基础标签。在「记一笔」里自己加的标签、隐藏的标签不受影响。",T_PE_PRESETS_EMPTY="这个类别还没有基础标签。",T_PE_ADD_TAG="＋ 添加标签",T_PE_LIM_TAGS="最多 20 个",T_PE_TAG_COUNT=n=>n+" 个标签",T_PE_LABEL_TAG="标签 ",T_PE_LIVE_ADDED_TAG="已添加：新的标签";
@@ -3708,6 +3717,7 @@ function peLiftCard(L,li,ls){
     <label class="f">${T_PE_LIFT_UNIT}<input type="text" id="pe-f-l-${i}-unit" data-pefield="l:${i}:unit" maxlength="${PLAN_MAX.unit}" value="${esc(L.unit)}" aria-describedby="pe-e-l-${i}-unit"><span class="pe-eg">${T_PE_UNIT_EXAMPLE}</span></label><p class="pe-err" id="pe-e-l-${i}-unit" hidden></p>
     <label class="f">${T_PE_LIFT_TARGET}<input type="number" id="pe-f-l-${i}-target" data-pefield="l:${i}:target" inputmode="decimal" min="0" step="any" value="${esc(L.target)}" aria-describedby="pe-e-l-${i}-target"></label><p class="pe-err" id="pe-e-l-${i}-target" hidden></p>
     <label class="f">${T_PE_LIFT_DEF}<input type="number" id="pe-f-l-${i}-def" data-pefield="l:${i}:def" inputmode="decimal" min="0" step="any" value="${esc(L.def)}" aria-describedby="pe-e-l-${i}-def"></label><p class="pe-err" id="pe-e-l-${i}-def" hidden></p>
+    <label class="pe-chk"><input type="checkbox" id="pe-f-l-${i}-bw" data-pefield="l:${i}:bw"${isBw(L)?" checked":""}><span>${T_PE_LIFT_BW}</span></label>
     <label class="f">${T_PE_LABEL_NOTE}<textarea id="pe-f-l-${i}-note" data-pefield="l:${i}:note" maxlength="${PLAN_MAX.note}" rows="3">\n${esc(L.note||"")}</textarea>${peCnt("l-"+L.id+"-note",(L.note||"").length,160,PLAN_MAX.note)}</label>
     <div><button type="button" class="danger pe-add" data-peact="dellift" data-pekey="${esc(key)}">${T_PE_DEL_LIFT}</button></div></div></div>`;
 }
@@ -4001,7 +4011,7 @@ peRoot.addEventListener("input",e=>{
     if(li)li.querySelectorAll("[aria-label]").forEach(b=>b.setAttribute("aria-label",b.getAttribute("aria-label").split("：")[0]+"："+(r.list[r.i]||T_PE_UNNAMED)));
   }else if(p[0]==="l"){
     const L=peLift(p[1]);if(!L)return;
-    if(p[2]==="target"||p[2]==="def")L[p[2]]=peNum(e.target.value);else L[p[2]]=e.target.value;
+    if(p[2]==="target"||p[2]==="def")L[p[2]]=peNum(e.target.value);else if(p[2]==="bw")L.bw=e.target.checked;else L[p[2]]=e.target.value;
     const card=e.target.closest(".pe-card"),nm=card&&card.querySelector(".pe-name"),sm=card&&card.querySelector(".pe-sum");
     if(nm){nm.textContent=L.n||T_PE_UNNAMED;nm.title=L.n}
     if(sm)sm.textContent=peLiftSum(L);

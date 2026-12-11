@@ -23,6 +23,7 @@ import {
   PE_ERR_LIFT_TARGET,
   PE_ERR_LIFT_UNIT,
   PE_HINT_DIRTY,
+  PE_LIFT_BW,
   PE_LIMIT_LIFTS,
   PE_LIMIT_TAGS,
   PE_PRESETS_EMPTY,
@@ -443,4 +444,38 @@ test('PLAN-02 saving with an error in a collapsed preset card expands it and foc
   const ed = await readEditor(page);
   expect(ed.errors).toEqual([{ key: 'p:lang:1', text: PE_ERR_TAG_EMPTY }]);
   expect(app.fake.lastPlan(0)?.presets?.lang).toEqual(['SYNTH-pw preset']);
+});
+
+test('FIT-PB the plan editor bodyweight checkbox is saved with the plan, the pull fallback shows it ticked and unticking keeps an explicit false', async ({ app, page }) => {
+  const plan: any = syntheticPlan('pb', 1);
+  // 旧计划里的引体：id 是 pull，没有 bw 字段（按自重动作处理）
+  plan.lifts.push({ id: 'pull', n: 'SYNTH-pb pull', unit: 'kg', def: 60, target: 100, note: '' });
+  await app.open({ mode: 'cloud', seed: syntheticState('pb'), plan, login: 0 });
+
+  await openEditor(page);
+  await expand(page, 'l:l-pb1');
+  await expand(page, 'l:pull');
+  // 勾选框：引体没有 bw 字段时勾着，其他力量项没勾；标签文字是固定文案
+  await expect(field(page, 'l:pull:bw')).toHaveAttribute('type', 'checkbox');
+  await expect(field(page, 'l:pull:bw'), 'pull without a flag is shown ticked').toBeChecked();
+  await expect(field(page, 'l:l-pb1:bw'), 'a custom lift is not ticked').not.toBeChecked();
+  await expect(card(page, 'l:pull').locator('label.pe-chk')).toHaveText(PE_LIFT_BW);
+
+  // 勾上第一个再保存：计划里它是 true，引体没动过就没有 bw 键
+  await field(page, 'l:l-pb1:bw').check();
+  await savePlan(page);
+  await expectToast(page, TOAST_PLAN_SAVED);
+  await expect.poll(() => app.fake.lastPlan(0)?.lifts?.[0]?.bw, { message: '等待新计划上传' }).toBe(true);
+  const saved: any = app.fake.lastPlan(0);
+  expect(Object.prototype.hasOwnProperty.call(saved.lifts[1], 'bw'), 'untouched pull has no bw key').toBe(false);
+
+  // 再打开，取消引体的勾选：保存成明确的 false，第一个还是 true
+  await openEditor(page);
+  await expand(page, 'l:pull');
+  await expect(field(page, 'l:pull:bw')).toBeChecked();
+  await field(page, 'l:pull:bw').uncheck();
+  await savePlan(page);
+  await expectToast(page, TOAST_PLAN_SAVED);
+  await expect.poll(() => app.fake.lastPlan(0)?.lifts?.[1]?.bw, { message: '等待取消勾选的计划上传' }).toBe(false);
+  expect(app.fake.lastPlan(0)?.lifts?.[0]?.bw, 'the first lift keeps true').toBe(true);
 });

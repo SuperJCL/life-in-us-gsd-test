@@ -12,6 +12,7 @@ import {
   FC_MNOTE_MAX,
   FC_MNOTE_TOT,
   FW_NEED,
+  FW_TGT_LOW,
   flBodyErr,
   flBodyLabel,
   flBodyNear,
@@ -27,6 +28,7 @@ import {
   fwPbBwSet,
   fwPct,
 } from '../../support/strings';
+import { serveAppVariant } from '../../support/app-variant';
 import { flAddLift, flBodyFill, flFillSet, flSave, gotoFitness, readBodyRow, readCharts, readLiftGoals, setMetric } from '../../support/fitness';
 
 const plain = (v: any): any => (v === null || v === undefined ? v : JSON.parse(JSON.stringify(v)));
@@ -413,4 +415,42 @@ test('FIT-PB the charts open on the estimated PB, explain the estimate and chart
   await app.reload();
   await gotoFitness(page);
   await expect(page.locator('#fc [data-fc-metric="e1rm"]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('FIT-PB a bodyweight lift whose target is not above the body weight shows a hint to restate the target as total weight in the plan editor', async ({ page, app }) => {
+  const { tgtLow } = loadAppPure(['tgtLow']);
+  const s = { body: { '2026-03-01': 70 } };
+  const pullOld = { id: 'pull', n: 'SYNTH-pull', unit: 'kg', def: 4, target: 12 };
+
+  // 旧计划（没有自重标记，id 是 pull）的目标 12 和默认起始值 4 是配重口径：不高于体重，提示
+  expect(tgtLow(s, pullOld, T), 'old added-weight target').toBe(true);
+  expect(tgtLow(s, { ...pullOld, target: 70 }, T), 'target equal to the body weight').toBe(true);
+  expect(tgtLow(s, { ...pullOld, target: 70.01 }, T), 'target just above the body weight').toBe(false);
+  expect(tgtLow(s, { ...pullOld, target: 100 }, T), 'a total-weight target').toBe(false);
+  expect(tgtLow(s, { id: 'bench', unit: 'kg', target: 12 }, T), 'not a bodyweight lift').toBe(false);
+  expect(tgtLow(s, { ...pullOld, bw: false }, T), 'flag turned off').toBe(false);
+  expect(tgtLow(s, { id: 'l-r', unit: '次', bw: true, target: 12 }, T), 'not a weight unit').toBe(false);
+  expect(tgtLow({}, pullOld, T), 'no body weight at all').toBe(false);
+  expect(tgtLow({ body: { '2026-03-25': 70 } }, pullOld, T), 'only a body weight after today').toBe(false);
+  // 单位是 lbs：70 kg 是 154.32 lb
+  const lbs = { id: 'l-p', unit: 'lbs', bw: true, target: 150 };
+  expect(tgtLow(s, lbs, T), 'lbs target below the body weight in lb').toBe(true);
+  expect(tgtLow(s, { ...lbs, target: 160 }, T), 'lbs target above the body weight in lb').toBe(false);
+
+  // 页面：把示例计划的引体改回旧计划的样子（目标 12、起始值 4、没有自重标记），已有体重 70 kg，今天以前徒手 10 个
+  await serveAppVariant(page, [
+    {
+      find: 'function normalizePlan(',
+      replace: '(()=>{const L=DEFAULT_PLAN.lifts.find(x=>x.id==="pull");L.target=12;L.def=4;delete L.bw})();\nfunction normalizePlan(',
+    },
+  ]);
+  await app.open({ seed: { _synthetic: true, workouts: { '2026-03-16': wo({ pull: [[0, 10]], bench: [[25, 5]] }) }, body: { '2026-03-01': 70 } } });
+  await gotoFitness(page);
+  const cards = await readLiftGoals(page, LIFT_IDS);
+  const pull = cards.find((c) => c.lift === 'pull')!;
+  const bench = cards.find((c) => c.lift === 'bench')!;
+  expect(pull.value, 'pull value is the estimated total').toBe('94.3');
+  expect(pull.target, 'pull target is the old added-weight value').toBe('目标 12 kg');
+  expect(pull.captions, 'pull card carries the hint').toContain(FW_TGT_LOW);
+  expect(bench.captions, 'bench card has no hint').not.toContain(FW_TGT_LOW);
 });

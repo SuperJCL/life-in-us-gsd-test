@@ -1025,3 +1025,7 @@ export const FL_BODY_NONE = '还没有体重记录：记一次，自重动作才
 export const flBodySaved = (d: string): string => `已记下${d}的体重`;
 export const flBodyDeleted = (d: string): string => `已删除${d}的体重`;
 export const flBodyErr = (a: string, b: string, u: string): string => `体重要在 ${a} 到 ${b} ${u} 之间`;
+// T_FW_TGT_LOW（自重动作的目标不高于体重时，卡片上的提示）
+export const FW_TGT_LOW = '目标不高于体重，可能还是按配重填的，可以在「编辑计划」里改成「体重 + 配重」的总重量';
+// T_PE_LIFT_BW（编辑计划里力量项的「自重动作」勾选框文字）
+export const PE_LIFT_BW = '自重动作：按「体重 + 配重」估算，目标值和起始值也按总重量填';
