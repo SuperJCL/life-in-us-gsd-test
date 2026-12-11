@@ -9,6 +9,7 @@ import { loadFixture } from '../../support/fixture-files';
 import { ALL_LIFT_IDS } from '../../support/task-ids';
 import {
   FW_NOTE_BTN,
+  FW_NEED,
   FW_NO_TRAINING,
   FW_REACHED,
   TAB_LABELS,
@@ -16,6 +17,8 @@ import {
   fwDaysAria,
   fwGoal,
   fwLast,
+  fwPb,
+  fwPbSet,
   fwPct,
   fwTarget,
   weekFitGoalLine,
@@ -32,7 +35,7 @@ const wo = (lifts: Record<string, Array<[number, number]>>) => ({
 const log = (id: string, date: string, cat: string) => ({ id, date, cat, text: 'SYNTH-' + id });
 const LIFT_IDS = ['bench', 'squat', 'dead', 'pull'] as const;
 
-test('FIT-04 trainDays counts the union of training days and fitness-text days and liftNow takes the heaviest set of the latest training (D-07, D-15)', async () => {
+test('FIT-04 trainDays counts the union of training days and fitness-text days and liftNow takes the best estimated PB over the trainings (D-07, D-15, quick-261208-wrm)', async () => {
   const { trainDays, liftNow, DEFAULT_PLAN } = loadAppPure(NAMES);
 
   // 本周 2026-03-16..2026-03-22：三天有训练（16、18、20），两天有健身文字（16 和训练同一天、21），一天是语言记录（19）；范围外的 15 日有训练、23 日有健身文字
@@ -58,30 +61,47 @@ test('FIT-04 trainDays counts the union of training days and fitness-text days a
   expect(trainDays({ logs: [], workouts: undefined }, '2026-03-16', '2026-03-22').size, 'empty state').toBe(0);
 
   const bench = DEFAULT_PLAN.lifts.find((L: any) => L.id === 'bench');
-  // 两天都练过：取日期最大的那一天里最重的一组；同重的两组还是这个值
+  // 估算 PB（Wathan，一位小数）：所有训练里估算最高的一组，日期仍是最近一次训练；35 × 5 = 40.8、40 × 3 = 43.6、40 × 8 = 51.1
   const two = {
     workouts: {
       '2026-03-09': wo({ bench: [[30, 5]] }),
       '2026-03-16': wo({ bench: [[35, 5], [40, 3], [40, 8]] }),
     },
   };
-  expect(plain(liftNow(two, bench)), 'heaviest set of the latest training').toEqual({ v: 40, date: '2026-03-16', bw: false, reps: 8 });
-  // 日期取最大，不管键的顺序
+  expect(plain(liftNow(two, bench, FROZEN_TODAY)), 'best estimated set over the trainings').toEqual({
+    v: 51.1,
+    date: '2026-03-16',
+    bare: false,
+    reps: 0,
+    est: true,
+    need: false,
+    pb: { date: '2026-03-16', w: 40, r: 8 },
+  });
+  // 日期取最大，不管键的顺序；更早、更重的一天（90 × 5 = 104.9）赢，日期仍是最近一次训练
   const rev = { workouts: { '2026-03-16': wo({ bench: [[35, 5]] }), '2026-03-09': wo({ bench: [[90, 5]] }) } };
-  expect(plain(liftNow(rev, bench)).v, 'latest day wins over heavier older day').toBe(35);
-  // 最近一天全是 0：徒手，reps 是那天最多的次数
+  const r = plain(liftNow(rev, bench, FROZEN_TODAY));
+  expect([r.v, r.date, r.pb.date], 'older heavier day wins, the latest training date is kept').toEqual([104.9, '2026-03-16', '2026-03-09']);
+  // 最近一天全是 0（bench 不是自重动作）：不影响历史最好，20 × 5 = 23.3
   const bw = { workouts: { '2026-03-09': wo({ bench: [[20, 5]] }), '2026-03-16': wo({ bench: [[0, 8], [0, 12], [0, 10]] }) } };
-  expect(plain(liftNow(bw, bench)), 'bodyweight latest day').toEqual({ v: 0, date: '2026-03-16', bw: true, reps: 12 });
-  // 别的动作的训练不算
+  expect(plain(liftNow(bw, bench, FROZEN_TODAY)), 'an all-zero latest day does not lower the best').toEqual({
+    v: 23.3,
+    date: '2026-03-16',
+    bare: false,
+    reps: 0,
+    est: true,
+    need: false,
+    pb: { date: '2026-03-09', w: 20, r: 5 },
+  });
+  // 别的动作的训练不算：回落到手填的 cur，不是估算
   const other = { workouts: { '2026-03-16': wo({ squat: [[30, 5]] }) }, lifts: { bench: { cur: 27.5, hist: [] } } };
-  expect(plain(liftNow(other, bench)), 'falls back to the hand-entered value').toEqual({ v: 27.5, date: null, bw: false, reps: 0 });
+  expect(plain(liftNow(other, bench, FROZEN_TODAY)), 'falls back to the hand-entered value').toEqual({ v: 27.5, date: null, bare: false, reps: 0, est: false, need: false });
   // 没有训练也没有手填值：计划起始值（20）
-  expect(plain(liftNow({}, bench)), 'falls back to the plan start value').toEqual({ v: 20, date: null, bw: false, reps: 0 });
+  expect(plain(liftNow({}, bench, FROZEN_TODAY)), 'falls back to the plan start value').toEqual({ v: 20, date: null, bare: false, reps: 0, est: false, need: false });
   // 手填值原样返回，不补零不四舍五入
-  expect(plain(liftNow({ lifts: { bench: { cur: 22.5, hist: [] } } }, bench)).v, 'hand-entered value is returned as saved').toBe(22.5);
+  expect(plain(liftNow({ lifts: { bench: { cur: 22.5, hist: [] } } }, bench, FROZEN_TODAY)).v, 'hand-entered value is returned as saved').toBe(22.5);
 });
 
-test('FIT-01 the current value of a lift is the heaviest set of its latest training, with the reached mark at the target and the bodyweight line for 0, falling back to the hand-entered value (D-15)', async ({
+test('FIT-01 the current value of a lift is its best estimated PB, with the reached mark at the target and the bodyweight line and body weight hint for 0, falling back to the hand-entered value (D-15, quick-261208-wrm)', async ({
   page,
   app,
 }) => {
@@ -103,16 +123,17 @@ test('FIT-01 the current value of a lift is the heaviest set of its latest train
   expect(cards.map((c) => c.lift), 'plan order').toEqual([...LIFT_IDS]);
   const [bench, squat, dead, pull] = cards;
 
-  // bench：最近一次训练（3月16日）里最重的一组 40，等于目标 40：进度 100，已达到目标
-  expect(bench.value, 'bench value').toBe('40');
+  // bench：历史最好的估算是 3月16日 的 40 × 3 = 43.6（35 × 5 是 40.8，3月9日的 30 × 5 是 35、25 × 8 是 31.9），超过目标 40：进度 100，已达到目标；估算依据写明是哪天哪一组
+  expect(bench.value, 'bench value').toBe('43.6');
   expect(bench.unit, 'bench unit').toBe(' kg');
   expect(bench.target, 'bench target').toBe(fwTarget('40', 'kg'));
   expect(bench.dataW, 'bench data-w').toBe(100);
   expect(bench.width, 'bench bar width is set through the CSSOM').toBe('100%');
   expect(bench.now, 'bench aria-valuenow').toBe('100');
   expect(bench.captions?.slice(0, 2), 'bench captions').toEqual([`${fwPct(100)}　${FW_REACHED}`, fwLast('3月16日')]);
+  expect(bench.captions?.[2], 'bench estimate basis').toBe(fwPb('3月16日', fwPbSet('40', 3)));
 
-  // squat：没有训练，回落到以前手填的 33（目标 50 → 66%），说明「还没有训练记录」
+  // squat：没有训练，回落到以前手填的 33（目标 50 → 66%），说明「还没有训练记录」，没有估算依据
   expect(squat.value, 'squat value').toBe('33');
   expect(squat.dataW, 'squat data-w').toBe(66);
   expect(squat.width).toBe('66%');
@@ -123,16 +144,16 @@ test('FIT-01 the current value of a lift is the heaviest set of its latest train
   expect(dead.dataW, 'dead data-w').toBe(50);
   expect(dead.captions?.slice(0, 2), 'dead captions').toEqual([fwPct(50), FW_NO_TRAINING]);
 
-  // pull：最近一次训练全是 0 × 次：当前值 0，说明里加「徒手完成，最多 10 次」
+  // pull：最近一次训练全是 0 × 次，还没有体重记录：当前值 0，不显示进度条，说明里加「徒手完成，最多 10 次」和记一次体重的提示
   expect(pull.value, 'pull value').toBe('0');
-  expect(pull.dataW, 'pull data-w').toBe(0);
-  expect(pull.captions?.slice(0, 3), 'pull captions').toEqual([fwPct(0), fwLast('3月10日'), fwBodyweight(10)]);
+  expect(pull.dataW, 'no progress bar without a body weight').toBe(null);
+  expect(pull.captions?.slice(0, 3), 'pull captions').toEqual([fwLast('3月10日'), fwBodyweight(10), FW_NEED]);
 
-  // 在健身页给 bench 记今天 45 × 3 并保存：当前值立刻变成 45，进度封顶 100%，data-w 不超过 100
+  // 在健身页给 bench 记今天 45 × 3 并保存：估算 49，进度封顶 100%，data-w 不超过 100
   await flAddLift(page, 'bench');
   await flFillSet(page, 'bench', 0, '45', '3');
   await flSave(page);
-  await expect.poll(async () => (await readLiftGoals(page, LIFT_IDS))[0].value, { message: 'bench value after saving a training' }).toBe('45');
+  await expect.poll(async () => (await readLiftGoals(page, LIFT_IDS))[0].value, { message: 'bench value after saving a training' }).toBe('49');
   const after = (await readLiftGoals(page, LIFT_IDS))[0];
   expect(after.dataW, 'progress is capped at 100').toBe(100);
   expect(after.captions?.slice(0, 2), 'bench captions after saving').toEqual([`${fwPct(100)}　${FW_REACHED}`, fwLast('3月18日')]);
@@ -270,13 +291,13 @@ test('FIT-01 the goals tab no longer shows lift cards and archived lifts stay re
     'the fitness note is not on the goals tab',
   ).toBe(false);
 
-  // 已归档区：squat 只读，当前值是最近一次训练里最重的一组（35），没有输入和按钮
+  // 已归档区：squat 只读，当前值是训练里估算最高的一组（35 × 3 = 38.1），没有输入和按钮
   await page.locator('#goalsArch > summary').click();
   const arch = await page.evaluate(() => {
     const el = document.querySelector('#goalsArch [data-arch="l:squat"]');
     return {
       present: !!el,
-      lv: (el?.querySelector('.lv')?.textContent ?? '').startsWith('35'),
+      lv: (el?.querySelector('.lv')?.textContent ?? '').startsWith('38.1'),
       controls: el ? el.querySelectorAll('input, button').length : -1,
     };
   });

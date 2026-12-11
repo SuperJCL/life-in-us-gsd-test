@@ -121,10 +121,11 @@ test('FIT-UNIT the kg and lb switch on the fitness tab is saved with the account
 
   let cards = await readLiftGoals(page, LIFT_IDS);
   let bench = cards.find((c) => c.lift === 'bench')!;
-  expect(bench.value, 'bench value in kg').toBe('40');
+  // 估算 PB（Wathan）：40 × 3 = 43.6 kg = 96.1 lb
+  expect(bench.value, 'bench value in kg').toBe('43.6');
   expect(bench.unit, 'bench unit in kg').toBe(' kg');
   expect(bench.target, 'bench target in kg').toBe('目标 40 kg');
-  expect(bench.valueAlt, 'bench value alt').toBe(wuAltText('88.2', 'lb'));
+  expect(bench.valueAlt, 'bench value alt').toBe(wuAltText('96.1', 'lb'));
   expect(bench.targetAlt, 'bench target alt').toBe(wuAltText('88.2', 'lb'));
 
   await lb.click();
@@ -136,15 +137,15 @@ test('FIT-UNIT the kg and lb switch on the fitness tab is saved with the account
 
   cards = await readLiftGoals(page, LIFT_IDS);
   bench = cards.find((c) => c.lift === 'bench')!;
-  expect(bench.value, 'bench value in lb').toBe('88.2');
+  expect(bench.value, 'bench value in lb').toBe('96.1');
   expect(bench.unit, 'bench unit in lb').toBe(' lb');
   expect(bench.target, 'bench target in lb').toBe('目标 88.2 lb');
-  expect(bench.valueAlt, 'bench value alt in lb mode').toBe(wuAltText('40', 'kg'));
+  expect(bench.valueAlt, 'bench value alt in lb mode').toBe(wuAltText('43.6', 'kg'));
   expect(bench.targetAlt, 'bench target alt in lb mode').toBe(wuAltText('40', 'kg'));
-  // 没有训练的力量项回落到计划起始值（引体 4 kg），同样换算
+  // 没有训练的力量项回落到计划起始值（引体 60 kg），同样换算
   const pull = cards.find((c) => c.lift === 'pull')!;
-  expect(pull.value, 'pull start value in lb').toBe('8.8');
-  expect(pull.valueAlt, 'pull alt in lb mode').toBe(wuAltText('4', 'kg'));
+  expect(pull.value, 'pull start value in lb').toBe('132.3');
+  expect(pull.valueAlt, 'pull alt in lb mode').toBe(wuAltText('60', 'kg'));
   // 焦点留在点过的开关按钮上（开关是静态标记，重画不会把它换掉）
   await expect(lb, 'focus stays on the clicked button').toBeFocused();
 
@@ -155,7 +156,7 @@ test('FIT-UNIT the kg and lb switch on the fitness tab is saved with the account
   await page.locator('[data-wu="kg"]').click();
   await app.expectSaved((s) => s.wu === 'kg', 'wait for wu back to kg');
   cards = await readLiftGoals(page, LIFT_IDS);
-  expect(cards.find((c) => c.lift === 'bench')!.value, 'bench back in kg').toBe('40');
+  expect(cards.find((c) => c.lift === 'bench')!.value, 'bench back in kg').toBe('43.6');
 });
 
 test('FIT-UNIT wuIn reads back every one-decimal lb value and every two-decimal kg value exactly and reopening then saving never changes a stored weight', async () => {
@@ -276,15 +277,17 @@ test('FIT-UNIT the log form, history and charts use the chosen unit, a lift coun
 
   // kg：lbs 力量项反向换算成 kg，次数项不变
   let p = await card('l-synthp');
-  expect([p.value, p.unit, p.valueAlt, p.target], 'lbs lift in kg mode').toEqual(['61.2', ' kg', wuAltText('135', 'lb'), '目标 61.2 kg']);
+  // 135 lbs × 5 的估算是 157.4 lbs = 71.4 kg
+  expect([p.value, p.unit, p.valueAlt, p.target], 'lbs lift in kg mode').toEqual(['71.4', ' kg', wuAltText('157.4', 'lb'), '目标 61.2 kg']);
   let r = await card('l-synthr');
   expect([r.value, r.unit, r.valueAlt, r.targetAlt, r.target], 'reps lift in kg mode').toEqual(['10', ' 次', '', '', '目标 20 次']);
 
   await page.locator('[data-wu="lb"]').click();
   const b = await card('bench');
-  expect([b.value, b.unit, b.valueAlt], 'bench in lb').toEqual(['66.1', ' lb', wuAltText('30', 'kg')]);
+  // bench 估算：25 × 5 是 29.1、30 × 3 是 32.7，取 32.7 kg = 72.1 lb
+  expect([b.value, b.unit, b.valueAlt], 'bench in lb').toEqual(['72.1', ' lb', wuAltText('32.7', 'kg')]);
   p = await card('l-synthp');
-  expect([p.value, p.unit, p.valueAlt], 'lbs lift in lb mode').toEqual(['135', ' lbs', wuAltText('61.2', 'kg')]);
+  expect([p.value, p.unit, p.valueAlt], 'lbs lift in lb mode').toEqual(['157.4', ' lbs', wuAltText('71.4', 'kg')]);
   r = await card('l-synthr');
   expect([r.value, r.unit, r.valueAlt, r.target], 'reps lift unchanged in lb mode').toEqual(['10', ' 次', '', '目标 20 次']);
 

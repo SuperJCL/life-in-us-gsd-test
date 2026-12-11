@@ -470,6 +470,11 @@ dialog#confirm .ed-h h3{font-family:var(--serif);font-weight:600;font-size:16px;
 
 /* S3-S5: logging area */
 .fl-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:8px}
+.fl-bw{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 0 8px}
+.fl-bw label{font-size:14px}
+.fl-bw input{width:min(120px,100%)}
+.fl-bw .fl-cap{flex:1 1 200px}
+.fl-bw .pe-err{flex:1 0 100%}
 .fl-sec{border:0;margin:16px 0 0;padding:0;min-width:0}
 .fl-sec>legend{padding:0;margin-bottom:8px;font-size:12px;font-weight:600;color:var(--muted)}
 .fl-ex,.fl-cd{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:12px;padding:12px;margin:0 0 16px;min-width:0}
@@ -768,7 +773,7 @@ const DEFAULT_PLAN={v:1,
     {id:"bench",n:"卧推",unit:"kg",def:20,target:40,note:"按组记录最大完成重量，动作标准再加重"},
     {id:"squat",n:"深蹲",unit:"kg",def:25,target:50,note:"蹲到大腿与地面平行，稳定后再逐步加重"},
     {id:"dead",n:"硬拉",unit:"kg",def:50,target:100,note:"背部保持平直，每次只小幅增加重量"},
-    {id:"pull",n:"引体",unit:"kg",def:4,target:12,note:"记录每组附加的配重，徒手完成时记 0"}],
+    {id:"pull",n:"引体",unit:"kg",def:60,target:100,note:"记录每组附加的配重，徒手完成时记 0"}],
   cardio:[
     {id:"r-run",n:"跑步",note:"以能轻松说话的速度为准",target:{kind:"km",v:5}},
     {id:"r-bike",n:"骑行",note:"记下骑行的总时长，路线随意",target:{kind:"km",v:10}},
@@ -901,6 +906,23 @@ const wuIn=(s,k,u)=>{
   for(let d=0;d<=3;d++){const c=Number(v.toFixed(d));if(woR2(wuConv(c,u,k))===s)return String(c)}
   return String(woR2(v));
 };
+/* quick-261208-wrm：估算 PB（只做一次能举多重）。Wathan 公式 f(r)=100/(48.8+53.8×e^(−0.075r))，估算 = 总重量 × f(r)，一位小数；一次（和以下）就是实际重量；不封顶不截断，r 到 999 也只是约 2.05 倍 */
+const pbOf=(total,r)=>r<=1?total:Math.round(total*100/(48.8+53.8*Math.exp(-0.075*r))*10)/10;
+/* 自重动作：计划里 bw 为 true；旧计划没有这个字段时只有 id 为 pull 的按自重处理；写了别的值都不算 */
+const isBw=L=>isObj(L)&&(L.bw===true||(L.bw===undefined&&L.id==="pull"));
+/* 体重：state.body 是 {YYYY-MM-DD: kg}，kg 固定存储（20..300）；读一律经 bodyMap；写经 bodyPut / bodyDel（commit 的 fn，重复执行结果相同，只碰这一天，删到最后一条连键一起去掉） */
+const BODY_MIN=20,BODY_MAX=300;
+function bodyMap(s){return s&&isObj(s.body)?s.body:{}}
+/* date 当天及之前最近的一条体重 {date,kg}；没有就取之后最早的一条；晚于 t（今天）的忽略；一条都没有返回 null */
+const bodyKeys=(s,t)=>{const m=bodyMap(s);return Object.keys(m).filter(k=>realDate(k)&&k<=t&&typeof m[k]==="number"&&isFinite(m[k])).sort()};
+function bodyPick(s,ks,date){
+  const m=bodyMap(s);let b=null;
+  for(const k of ks){if(k<=date)b=k;else{if(b===null)b=k;break}}
+  return b===null?null:{date:b,kg:m[b]};
+}
+function bodyAt(s,date,t){return bodyPick(s,bodyKeys(s,t),date)}
+function bodyDel(s,date){if(isObj(s.body)){delete s.body[date];if(!Object.keys(s.body).length)delete s.body}}
+function bodyPut(s,date,kg){if(!isObj(s.body))s.body={};s.body[date]=kg}
 /* 记录区草稿（输入框里的字符串）转成要保存的一天：整行空的组丢掉，没有组的动作丢掉，保持草稿里的顺序；只在 workoutProblems 返回空数组之后调用 */
 function woFromDraft(d,cv){
   const lifts=[],cardio=[];
@@ -946,20 +968,42 @@ function trainDays(s,from,to){
   (s&&Array.isArray(s.logs)?s.logs:[]).forEach(l=>{if(l&&l.cat==="健身"&&l.date>=from&&l.date<=to)out.add(l.date)});
   return out;
 }
-/* D-15：一个力量项的当前值完全由训练记录算：有这个动作（且有组）的最近一天里最重一组的重量；v 为 0 表示徒手（bw），reps 是那天最多的次数。没有训练时回落到以前手填的 s.lifts[id].cur（原样返回），再没有就是计划里的起始值 def；
-   日期取最大的那一天，不管它是不是今天之后（导入的数据）；只读，不写 s.lifts */
-function liftNow(s,L){
-  const m=woMap(s),fin=v=>typeof v==="number"&&isFinite(v);let best=null;
-  Object.keys(m).forEach(d=>{
-    if(best&&d<best.date)return;
-    const lf=isObj(m[d])&&Array.isArray(m[d].lifts)?m[d].lifts:[],x=lf.find(z=>isObj(z)&&z.id===L.id);
-    if(!x||!Array.isArray(x.sets))return;
-    const sets=x.sets.filter(z=>isObj(z)&&fin(z.w)&&fin(z.r));
-    if(sets.length)best={date:d,sets};
+/* quick-261208-wrm：卡片（liftNow）和趋势图（seriesOf）共用的取数，所以卡片的数永远是估算曲线上的一个点。t 是今天；晚于 t 的训练、手填点、体重都不算。
+   bw：自重动作（isBw）有体重记录时是 "tot"（每组总重量 = 体重换成力量项自己的单位 + 配重，体重取训练当天及之前最近一条，没有就取之后最早一条），有训练但一条体重也没有时是 "need"（不估算，也不拿配重去估算），其余是 null；
+   days：有这个动作（且有组）的训练日，日期升序，每组 {w,r,a}，w 是用来估算的重量（tot 时是总重量，b 是当时的体重），a 是记录的重量；hist：手填的旧点 {date,v,a}（tot 时 v 是总重量，带 b）；
+   reps：不是 tot、有训练、所有训练组重量都是 0、手填里没有大于 0 的值（徒手动作改看次数）。只读，不写 state */
+function liftData(s,L,id,t){
+  const wm=woMap(s),fin=v=>typeof v==="number"&&isFinite(v),k=L?wuKind(L.unit):null,ks=L&&k&&isBw(L)?bodyKeys(s,t):[];
+  const bw=L&&k&&isBw(L)?(ks.length?"tot":"need"):null,days=[];
+  const tot=(date,a)=>{const b=woR2(wuConv(bodyPick(s,ks,date).kg,"kg",k));return {w:woR2(b+a),b}};
+  Object.keys(wm).forEach(d=>{
+    if(!realDate(d)||d>t||!isObj(wm[d])||!Array.isArray(wm[d].lifts))return;
+    const x=wm[d].lifts.find(z=>isObj(z)&&z.id===id);if(!x||!Array.isArray(x.sets))return;
+    const sets=x.sets.filter(z=>isObj(z)&&fin(z.w)&&fin(z.r)).map(z=>bw==="tot"?{...tot(d,z.w),r:z.r,a:z.w}:{w:z.w,r:z.r,a:z.w});
+    if(sets.length)days.push({date:d,sets});
   });
-  if(best){const v=Math.max(...best.sets.map(z=>z.w));return {v,date:best.date,bw:v===0,reps:Math.max(...best.sets.map(z=>z.r))}}
-  const h=s&&isObj(s.lifts)&&isObj(s.lifts[L.id])?s.lifts[L.id]:null;
-  return {v:h&&h.cur!==undefined?h.cur:L.def,date:null,bw:false,reps:0};
+  days.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+  const H=s&&isObj(s.lifts)&&isObj(s.lifts[id])&&Array.isArray(s.lifts[id].hist)?s.lifts[id].hist:[];
+  const hist=H.filter(h=>isObj(h)&&realDate(h.date)&&fin(h.v)&&h.date<=t).map(h=>{if(bw!=="tot")return {date:h.date,v:h.v,a:h.v};const o=tot(h.date,h.v);return {date:h.date,v:o.w,b:o.b,a:h.v}});
+  const reps=bw!=="tot"&&days.length>0&&days.every(x=>x.sets.every(z=>z.a===0))&&!hist.some(h=>h.a>0);
+  return {k,bw,days,hist,reps};
+}
+/* D-15（quick-261208-wrm 改）：一个力量项的当前值是所有训练（和手填旧点，按 1 次）里估算 PB 最高的那一个（Wathan，见 pbOf；自重动作按「体重 + 配重」的总重量），多个一样高取最早的；
+   返回 {v,date,bare,reps,est,need,pb?}：date 是最近一次训练的日期；est 为真时 pb 是 {date,w,r,b?,old?}（哪一天、哪一组，w 是记录的重量，b 是体重，old 表示手填）。
+   没有训练时回落到以前手填的 s.lifts[id].cur（原样返回），再没有就是计划里的起始值 def；单位不是重量单位、自重动作没有体重（need，不估算）、非自重动作全是 0 时保持原来的算法：最近一天里最重一组的重量（bare 表示是 0，reps 是那天最多的次数）；
+   t 是今天，默认 today()；只读，不写 s.lifts */
+function liftNow(s,L,t){
+  if(t===undefined)t=today();
+  const D=liftData(s,L,L.id,t);
+  if(!D.days.length){const h=s&&isObj(s.lifts)&&isObj(s.lifts[L.id])?s.lifts[L.id]:null;return {v:h&&h.cur!==undefined?h.cur:L.def,date:null,bare:false,reps:0,est:false,need:false}}
+  const last=D.days[D.days.length-1];
+  if(D.k===null||D.bw==="need"||D.reps){const v=Math.max(...last.sets.map(z=>z.a));return {v,date:last.date,bare:v===0,reps:Math.max(...last.sets.map(z=>z.r)),est:false,need:D.bw==="need"}}
+  let best=null;
+  const take=(v,pb)=>{if(best===null||v>best.v)best={v,pb}};
+  D.days.forEach(x=>x.sets.forEach(z=>{const pb={date:x.date,w:z.a,r:z.r};if(z.b!==undefined)pb.b=z.b;take(pbOf(z.w,z.r),pb)}));
+  const have=new Set(D.days.map(x=>x.date));
+  D.hist.forEach(h=>{if(have.has(h.date))return;const pb={date:h.date,w:h.a,r:1,old:true};if(h.b!==undefined)pb.b=h.b;take(h.v,pb)});
+  return {v:best.v,date:last.date,bare:false,reps:0,est:true,need:false,pb:best.pb};
 }
 /* 趋势图（15-03）的取点和刻度，都是纯函数：只读参数、不碰 DOM。range 是 "1m"|"3m"|"6m"|"1y"|"all"，t 是今天（YYYY-MM-DD） */
 /* 时间范围起点：今天往前 1 / 3 / 6 / 12 个日历月的同一天（那个月没有这一天就取它的最后一天）；"all" 返回 null；不认识的值当 "1m" */
@@ -1055,6 +1099,8 @@ function importProblem(raw){
     for(const x of items(W[k].lifts))if(!isObj(x)||typeof x.id!=="string"||!LIFT_ID_RE.test(x.id))return "workout";
     for(const x of items(W[k].cardio))if(!isObj(x)||typeof x.id!=="string"||!CARDIO_ID_RE.test(x.id))return "workout";
   }
+  const B=raw.body;
+  if(B!==null&&typeof B==="object")for(const k of Object.keys(B))if(!realDate(k))return "body";
   const R=raw.reviews;
   if(R!==null&&typeof R==="object")for(const k of Object.keys(R))if(!realDate(k))return "review";
   if(typeof raw.arrival==="string"&&raw.arrival!==""&&!realDate(raw.arrival))return "arrival";
@@ -1126,7 +1172,10 @@ function normalize(s){
     });
     if(ls.length||cs.length)wo[k]={lifts:ls,cardio:cs};
   });
-  return {arrival:typeof s.arrival==="string"&&(s.arrival===""||realDate(s.arrival))?s.arrival:"",tasks,custom,logs,lifts,reviews,presets,...(Object.keys(wo).length?{workouts:wo}:{}),...(s.wu==="kg"||s.wu==="lb"?{wu:s.wu}:{})};
+  /* quick-261208-wrm：体重 {日期: kg}，只留真实日期、有限数、20..300 kg 的条目（新对象，不改数值）；一条都没有就不输出这个键 */
+  const bd={},bi=bodyMap(s);
+  Object.keys(bi).filter(k=>okDate(k)&&fin(bi[k])&&bi[k]>=BODY_MIN&&bi[k]<=BODY_MAX).forEach(k=>{bd[k]=bi[k]});
+  return {arrival:typeof s.arrival==="string"&&(s.arrival===""||realDate(s.arrival))?s.arrival:"",tasks,custom,logs,lifts,reviews,presets,...(Object.keys(wo).length?{workouts:wo}:{}),...(s.wu==="kg"||s.wu==="lb"?{wu:s.wu}:{}),...(Object.keys(bd).length?{body:bd}:{})};
 }
 /* IO-07、IO-08（Phase 11）：导入前先认出文件是哪一种备份。LEGACY_KEYS 是原 Artifact 旧备份（裸 state）的八个已知字段（Phase 15 加 workouts）和各自的类型判断；
    presets 的每个值都必须是对象（计划里的 presets 是“类别到字符串数组”，所以裸计划对象不会被当成旧备份）。
@@ -2636,7 +2685,7 @@ function archivedHTML(){
     <div class="bar"><i data-w="${ts.length?dn/ts.length*100:0}"></i></div>
     ${ts.map(x=>row(x,"",x.id)).join("")}</div>`}).join("");
   const alone=solo.length?`<p class="note">${T_ARCH_TASKS}</p>${solo.map(x=>row(x,name.get(x.group)+" · ",x.id)).join("")}`:"";
-  const lifts=ls.map(L=>{const s=lift(L.id),v=liftNow(state,L).v,n=Number(v),pct=Math.max(0,Math.min(100,((isFinite(n)?n:0)/L.target)*100));
+  const lifts=ls.map(L=>{const s=lift(L.id),v=liftNow(state,L,today()).v,n=Number(v),pct=Math.max(0,Math.min(100,((isFinite(n)?n:0)/L.target)*100));
     const h=s.hist.map(x=>`${esc(md(x.date))} ${esc(x.v)}`).join("，");
     return `<div class="lift arch-l" data-arch="l:${esc(L.id)}"><div class="ln">${esc(L.n)}</div><div class="lv">${esc(String(v))}<small> / ${esc(L.target)} ${esc(L.unit)}</small></div>
     <div class="lbar"><i data-w="${pct}"></i></div>
@@ -2668,6 +2717,10 @@ const T_FIT_ROW=s=>"健身 · "+s,T_FIT_ROW_ARIA=s=>"打开健身页查看这次
 /* 15-04：本周训练和力量目标面板（#fw）。T_FW_TITLE 只给读屏用（面板标题，sr-only） */
 const T_FW_TITLE="本周训练和力量目标",T_FW_DAYS="本周训练",T_FW_DAY_UNIT="天",T_FW_GOAL=(a,b)=>"目标 "+a+"～"+b+" 天",T_FW_REACHED="已达到目标",T_FW_DAYS_ARIA=(d,ws)=>"本周训练 "+d+" 天："+ws.join("、"),T_FW_DAYS_NONE="本周还没有训练";
 const T_FW_NOTE_BTN="健身说明",T_FW_LIFTS="力量目标",T_FW_TARGET=(t,u)=>"目标 "+t+" "+u,T_FW_PCT=n=>n+"%",T_FW_LAST=d=>"最近一次训练："+d,T_FW_NO_TRAINING="还没有训练记录",T_FW_BW=n=>"徒手完成，最多 "+n+" 次",T_FW_BAR_ARIA=n=>n+"进度";
+/* quick-261208-wrm：估算依据一行（T_FW_PB，d 是 md() 的日期，s 是那一组的文字）、体重一行的文字。自重动作还没有体重时 T_FW_NEED 提示记一次体重 */
+const T_FW_PB=(d,s)=>"估算依据："+d+"　"+s,T_FW_PB_SET=(w,r)=>w+" × "+r,T_FW_PB_BWSET=(a,r,b,u)=>(a===null?T_FL_BW:"配重 "+a+" "+u)+" × "+r+"（体重 "+b+" "+u+"）",T_FW_PB_HAND="以前手填的记录",T_FW_NEED="记一次体重后，才能按「体重 + 配重」估算";
+const T_FL_BW_LBL=u=>"当天体重（"+u+"）",T_FL_BW_HAVE="自重动作按这个体重加配重估算。",T_FL_BW_NEAR=(d,v,u)=>"这天没记体重，按 "+d+" 的 "+v+" "+u+" 估算。",T_FL_BW_NONE="还没有体重记录：记一次，自重动作才能按「体重 + 配重」估算。";
+const T_FL_BW_SAVED=d=>"已记下"+d+"的体重",T_FL_BW_DELETED=d=>"已删除"+d+"的体重",T_FL_BW_ERR=(a,b,u)=>"体重要在 "+a+" 到 "+b+" "+u+" 之间";
 /* fl 是记录区的一次会话 {date,draft,orig,seen,tried}：draft 是输入框里的字符串（形状同 woFromDraft 的参数），orig 是载入时 draft 的 JSON，用来判断有没有未保存的改动；seen 是失去过焦点的字段键，tried 是点过保存；点「保存训练」才写进 state.workouts */
 const T_FL_STATE_SAVED="这一天已经记过训练，改动保存后会更新。",T_FL_DELETE="删除这次训练",T_FL_DELETED=d=>"已删除 "+d+" 的训练",T_FL_UNDO_DEL="撤销删除",T_FL_LIVE_UNDONE="已撤销：",T_FL_COPY="复制上一组";
 const T_FL_HINT_DIRTY="有没保存的内容",T_FL_HINT_EMPTY="先添加动作或有氧项，再保存",T_FL_HINT_SAVED="已保存";
@@ -2839,6 +2892,47 @@ function flCdHTML(x,k){
   const tg=C&&C.target?T_FL_CTARGET(C.target.kind==="km"?T_FL_EVERY_KM(C.target.v):T_FL_EVERY_MIN(C.target.v)):"";
   return `<fieldset class="fl-cd k-fit" data-cardio="${id}"><legend><span class="fl-name">${esc(n)}</span>${C&&C.archived?`<span class="arch-mark">${T_ARCH_MARK}</span>`:""}${tg?`<span class="fl-tg">${esc(tg)}</span>`:""}</legend><div class="fl-cd-f"><label class="f">${T_FL_LBL_MIN}<input id="fl-m-${id}" type="number" inputmode="numeric" min="1" max="1440" step="1" data-fl data-flm="${k}" value="${esc(x.m)}" aria-describedby="fl-ec-${id}"></label><label class="f">${T_FL_LBL_KM}<input id="fl-d-${id}" type="number" inputmode="decimal" min="0" max="1000" step="any" data-fl data-fld="${k}" value="${esc(x.d)}" aria-describedby="fl-ec-${id}"></label></div><p class="pe-err" id="fl-ec-${id}" hidden></p><div class="fl-ex-act"><button type="button" class="ghost fl-rm" data-fl data-flact="rmcd" data-fli="${k}">${T_FL_RM_CARDIO}</button></div></fieldset>`;
 }
+/* 体重一行（quick-261208-wrm）：体重按所选单位输入，kg 存进 state.body（同一天一条），失焦或回车时马上保存，不属于训练草稿（flKeep、flDirty 都不管它）；留空就是删掉这一天的体重，toast 带撤销；
+   提示行：这天有记录 / 没有记录但有别的天可以用 / 一条都没有 */
+function flBwHint(){
+  const d=fl.date,u=wuOf(state);
+  if(typeof bodyMap(state)[d]==="number")return T_FL_BW_HAVE;
+  const b=bodyAt(state,d,today());
+  return b?T_FL_BW_NEAR(md(b.date),wuMain(b.kg,"kg",u),u):T_FL_BW_NONE;
+}
+/* 保存或撤销之后就地更新体重一行：renderAll 在记录区忙（有未保存的训练）时不重画记录区，所以提示和输入框的值要自己对上 state */
+function flBwRefresh(){
+  const el=$("fl-bw"),h=$("fl-bw-h");if(!el||!fl)return;
+  const v=bodyMap(state)[fl.date];
+  if(document.activeElement!==el)el.value=typeof v==="number"?wuIn(v,"kg",wuOf(state)):"";
+  if(h)h.textContent=flBwHint();
+}
+function flBodySave(inp){
+  const date=fl.date,u=wuOf(state),txt=inp.value.trim(),v0=bodyMap(state)[date],old=typeof v0==="number"?v0:null;
+  const show=msg=>{const e=$("fl-bw-e");if(e){e.textContent=msg;e.hidden=!msg}const i=$("fl-bw");if(i){if(msg)i.setAttribute("aria-invalid","true");else i.removeAttribute("aria-invalid")}};
+  if(txt===""){
+    show("");
+    if(old===null)return;
+    const msg=T_FL_BW_DELETED(md(date));
+    commit(["body:"+date],s=>bodyDel(s,date));
+    renderAll();flBwRefresh();
+    toast(msg,{label:T_FL_UNDO_DEL,fn:()=>{
+      commit(["body:"+date],s=>bodyPut(s,date,old));
+      renderAll();flBwRefresh();
+      $("fl-live").textContent=T_FL_LIVE_UNDONE+msg;
+    }},6000);
+    $("fl-live").textContent=msg;
+    return;
+  }
+  const n=Number(txt),kg=woR2(wuConv(n,u,"kg"));
+  if(!isFinite(n)||!(kg>=BODY_MIN&&kg<=BODY_MAX)){show(T_FL_BW_ERR(wuMain(BODY_MIN,"kg",u),wuMain(BODY_MAX,"kg",u),u));return}
+  show("");
+  if(kg===old)return;
+  const msg=T_FL_BW_SAVED(md(date));
+  commit(["body:"+date],s=>bodyPut(s,date,kg));
+  renderAll();flBwRefresh();
+  toast(msg,null,3000);$("fl-live").textContent=msg;
+}
 const flGoBtn=first=>CLOUD&&me?`<button type="button" class="ghost" data-fl data-flact="goplan"${first?' id="flGoPlan"':""}>${T_FL_GO_PLAN}</button>`:"";
 function renderFl(){
   if(!fl)flOpen(today());
@@ -2853,7 +2947,8 @@ function renderFl(){
   const lc=aL.filter(L=>!haveL.has(L.id)).map(L=>chip("lift",L.id,L.n)),cc=aC.filter(c=>!haveC.has(c.id)).map(c=>chip("cardio",c.id,c.n));
   const pickL=lc.length?`<p class="fl-cap">${T_FL_CAP_LIFT}</p><div class="fl-pick">${lc.join("")}${go()}</div>`:`${aL.length?`<p class="fl-cap">${T_FL_LIFT_ALL_ADDED}</p>`:`<p class="empty">${T_FL_LIFT_NONE}</p>`}${go()}`;
   const pickC=cc.length?`<p class="fl-cap">${T_FL_CAP_CARDIO}</p><div class="fl-pick">${cc.join("")}${go()}</div>`:`${aC.length?`<p class="fl-cap">${T_FL_CARDIO_ALL_ADDED}</p>`:`<p class="empty">${T_FL_CARDIO_NONE}</p>`}${go()}`;
-  $("fl").innerHTML=`<div class="fl-head">${title}<label class="fl-date">${T_FL_DATE} <input type="date" id="fl-date" data-fl max="${esc(today())}" value="${esc(date)}"></label></div>
+  const du=wuOf(state),bk=bodyMap(state)[date],bodyRow=aL.some(L=>isBw(L)&&wuKind(L.unit))||typeof bk==="number"?`<div class="fl-bw"><label for="fl-bw">${esc(T_FL_BW_LBL(du))}</label><input type="number" id="fl-bw" data-fl inputmode="decimal" min="0" step="any" value="${esc(typeof bk==="number"?wuIn(bk,"kg",du):"")}" aria-describedby="fl-bw-h fl-bw-e"><span id="fl-bw-h" class="fl-cap">${esc(flBwHint())}</span><p class="pe-err" id="fl-bw-e" hidden></p></div>`:"";
+  $("fl").innerHTML=`<div class="fl-head">${title}<label class="fl-date">${T_FL_DATE} <input type="date" id="fl-date" data-fl max="${esc(today())}" value="${esc(date)}"></label></div>${bodyRow}
     <p id="fl-state" role="status" class="fl-state"></p>
     <fieldset class="fl-sec"><legend>${T_FL_SEC_LIFT}</legend>${dr.lifts.map(flExHTML).join("")}${pickL}</fieldset>
     <fieldset class="fl-sec"><legend>${T_FL_SEC_CARDIO}</legend>${dr.cardio.map(flCdHTML).join("")}${pickC}</fieldset>
@@ -2870,11 +2965,12 @@ function renderFw(){
   const dots=days.map((x,i)=>`<li class="fw-d${set.has(x)?" on":""}${x===t?" today":""}"><i></i><span>${"一二三四五六日"[i]}</span></li>`).join("");
   const goal=plan.fitGoal;
   const lifts=activeLifts().map(L=>{
-    const v=liftNow(state,L),u=wuOf(state),n=Number(v.v),cur=isFinite(n)?n:0,pct=Math.max(0,Math.min(100,(cur/L.target)*100)),done=pct>=100;
+    const v=liftNow(state,L,today()),u=wuOf(state),n=Number(v.v),cur=isFinite(n)?n:0,pct=Math.max(0,Math.min(100,(cur/L.target)*100)),done=pct>=100;
+    const pbT=!v.est?"":v.pb.old?T_FW_PB_HAND:v.pb.b!==undefined?T_FW_PB_BWSET(v.pb.w===0?null:wuMain(v.pb.w,L.unit,u),v.pb.r,wuMain(v.pb.b,L.unit,u),wuLbl(L.unit,u)):T_FW_PB_SET(wuMain(v.pb.w,L.unit,u),v.pb.r);
     return `<div class="fw-lift k-fit" data-lift="${esc(L.id)}"><p class="fw-ln">${esc(L.n)}</p><p class="fw-lv">${esc(wuMain(v.v,L.unit,u))}<small> ${esc(wuLbl(L.unit,u))}</small>${wuAltH(n,L.unit,u)}</p><p class="fw-tg">${esc(T_FW_TARGET(wuMain(L.target,L.unit,u),wuLbl(L.unit,u)))}${wuAltH(L.target,L.unit,u)}</p>
-      <div class="fw-bar" role="progressbar" aria-label="${esc(T_FW_BAR_ARIA(L.n))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i data-w="${pct}"></i></div>
-      <p class="fw-cap">${esc(T_FW_PCT(Math.round(pct)))}${done?"　"+esc(T_FW_REACHED):""}</p>
-      <p class="fw-cap">${esc(v.date?T_FW_LAST(md(v.date)):T_FW_NO_TRAINING)}</p>${v.bw?`<p class="fw-cap">${esc(T_FW_BW(v.reps))}</p>`:""}${L.note?`<p class="fw-cap">${esc(L.note)}</p>`:""}</div>`}).join("");
+      ${v.need?"":`<div class="fw-bar" role="progressbar" aria-label="${esc(T_FW_BAR_ARIA(L.n))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i data-w="${pct}"></i></div>
+      <p class="fw-cap">${esc(T_FW_PCT(Math.round(pct)))}${done?"　"+esc(T_FW_REACHED):""}</p>`}
+      <p class="fw-cap">${esc(v.date?T_FW_LAST(md(v.date)):T_FW_NO_TRAINING)}</p>${v.est?`<p class="fw-cap">${esc(T_FW_PB(md(v.pb.date),pbT))}</p>`:""}${v.bare?`<p class="fw-cap">${esc(T_FW_BW(v.reps))}</p>`:""}${v.need?`<p class="fw-cap">${esc(T_FW_NEED)}</p>`:""}${L.note?`<p class="fw-cap">${esc(L.note)}</p>`:""}</div>`}).join("");
   const note=plan.fitNote,nopen=fwNoteIsOpen(),refocus=document.activeElement&&document.activeElement.id==="fwNoteBtn";
   $("fw").innerHTML=`<div class="fw-head"><h3 id="fw-title" class="sr-only">${T_FW_TITLE}</h3>${note?`<button type="button" class="ghost" id="fwNoteBtn" data-fit-ro aria-expanded="${nopen}" aria-controls="fw-note"><span class="fw-chev" aria-hidden="true"></span>${T_FW_NOTE_BTN}</button>`:""}</div>${note?`<p id="fw-note" class="fw-note"${nopen?"":" hidden"}>${esc(note)}</p>`:""}
     <div class="fw-days" role="group" aria-labelledby="fw-days-t"><h4 id="fw-days-t" class="fw-sub">${T_FW_DAYS}</h4>
@@ -3112,6 +3208,7 @@ $("fl").addEventListener("focusout",e=>{
   fl.seen.add(k);if(!flPtr)flErrs();
 });
 $("fl").addEventListener("change",e=>{
+  if(e.target&&e.target.id==="fl-bw"&&fl){flBodySave(e.target);return}
   if(!e.target||e.target.id!=="fl-date"||!fl)return;
   const v=e.target.value;if(!realDate(v)||v>today()){e.target.value=fl.date;return}
   flSwitch(v).then(ok=>{if(ok){const d=$("fl-date");if(d)d.focus({preventScroll:true})}});

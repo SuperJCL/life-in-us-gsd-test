@@ -130,9 +130,9 @@ test('SYNC-01 records, a review, a task tick and a training saved on one device 
     expect((await readGroupIds(p))).toEqual(['g-a1', 'g-a2']);
     expect((await readTaskRow(p, 't-a1x1')).isdone).toBe(true);
 
-    // 健身：l-a1 的当前值由这次训练算出
+    // 健身：l-a1 的当前值由这次训练算出（15 × 5 的估算 PB 是 17.5）
     await gotoFitness(p);
-    expect((await readLiftGoals(p, ['l-a1'])).find((c) => c.lift === 'l-a1')?.value).toBe('15');
+    expect((await readLiftGoals(p, ['l-a1'])).find((c) => c.lift === 'l-a1')?.value).toBe('17.5');
 
     // 时间线
     await gotoTimeline(p);

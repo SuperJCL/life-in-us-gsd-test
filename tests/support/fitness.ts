@@ -313,7 +313,7 @@ export type LiftGoalRead = {
   dataW: number | null; // 进度条 i 的 data-w（未取整的百分比）
   width: string | null; // 进度条 i 的 style.width（CSSOM 赋值的结果，如 100%）
   now: string | null; // 进度条的 aria-valuenow
-  captions: string[] | null; // 全部 .fw-cap 的文字（百分比行、最近一次训练或还没有训练记录、徒手行、备注），同上
+  captions: string[] | null; // 全部 .fw-cap 的文字（百分比行、最近一次训练或还没有训练记录、估算依据、徒手行、记一次体重提示、目标不高于体重提示、备注），同上
 };
 
 // 一次 evaluate 读回健身页的力量目标卡（#tab-fit .fw-lift，按 DOM 顺序，每一张都在）。
@@ -407,6 +407,40 @@ export async function readHistory(page: Page): Promise<HistoryRead> {
       items,
       more: document.querySelector('#fhMore')?.textContent ?? null,
       empty: document.querySelector('#fh .empty')?.textContent ?? null,
+    };
+  });
+}
+
+// ---- quick-261208-wrm：记录区的体重一行 ----
+
+// 在体重输入框里填值再失焦（change 在失焦时触发保存）
+export async function flBodyFill(page: Page, value: string) {
+  const el = page.locator('#fl-bw');
+  await el.fill(value);
+  await el.blur();
+}
+
+export type BodyRowRead = {
+  present: boolean; // 有没有 #fl-bw
+  label: string; // for=fl-bw 的标签文字
+  value: string; // 输入框的值
+  hint: string; // #fl-bw-h 的文字
+  err: string; // #fl-bw-e 可见时的文字，隐藏时是空串
+  invalid: boolean; // aria-invalid 是不是 true
+};
+
+// 读体重一行（只返回文字和布尔）
+export async function readBodyRow(page: Page): Promise<BodyRowRead> {
+  return page.evaluate(() => {
+    const el = document.getElementById('fl-bw') as HTMLInputElement | null;
+    const e = document.getElementById('fl-bw-e');
+    return {
+      present: !!el,
+      label: document.querySelector('#fl label[for="fl-bw"]')?.textContent ?? '',
+      value: el ? el.value : '',
+      hint: document.getElementById('fl-bw-h')?.textContent ?? '',
+      err: e && !e.hidden ? (e.textContent ?? '') : '',
+      invalid: el?.getAttribute('aria-invalid') === 'true',
     };
   });
 }

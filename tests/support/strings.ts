@@ -998,3 +998,26 @@ export const flColW = (u: string): string => `重量（${u}）`;
 export const fhLiftUnitLine = (n: string, u: string, s: string): string => `${n}（${u}）：${s}`;
 // 换算后超过上限的错误文字 T_FL_ERR.wconv
 export const FL_ERR_WCONV = '换算成这个动作自己的单位后超过 1000'; // T_FL_ERR.wconv
+
+// ---- quick-261208-wrm：估算 PB 和体重（应用里 T_FW_*、T_FL_BW_*，逐字相同）----
+// T_FW_NEED（自重动作还没有体重记录时，力量目标卡上的提示）
+export const FW_NEED = '记一次体重后，才能按「体重 + 配重」估算';
+// T_FW_PB_HAND（估算依据：以前手填的记录）
+export const FW_PB_HAND = '以前手填的记录';
+// T_FW_PB（估算依据一行；d 是 md() 的结果，s 是一组的文字，中间是全角空格）
+export const fwPb = (d: string, s: string): string => `估算依据：${d}　${s}`;
+// T_FW_PB_SET（普通力量项的一组：重量 × 次数）
+export const fwPbSet = (w: string, r: number): string => `${w} × ${r}`;
+// T_FW_PB_BWSET（自重动作的一组：a 是配重文字，null 表示徒手；b 是体重文字）
+export const fwPbBwSet = (a: string | null, r: number, b: string, u: string): string =>
+  `${a === null ? '徒手' : `配重 ${a} ${u}`} × ${r}（体重 ${b} ${u}）`;
+// T_FL_BW_LBL（记录区体重一行的标签，u 是所选单位）
+export const flBodyLabel = (u: string): string => `当天体重（${u}）`;
+// T_FL_BW_HAVE、T_FL_BW_NEAR、T_FL_BW_NONE（体重一行的提示）
+export const FL_BODY_HAVE = '自重动作按这个体重加配重估算。';
+export const flBodyNear = (d: string, v: string, u: string): string => `这天没记体重，按 ${d} 的 ${v} ${u} 估算。`;
+export const FL_BODY_NONE = '还没有体重记录：记一次，自重动作才能按「体重 + 配重」估算。';
+// T_FL_BW_SAVED、T_FL_BW_DELETED、T_FL_BW_ERR（保存、删除的提示，范围错误）
+export const flBodySaved = (d: string): string => `已记下${d}的体重`;
+export const flBodyDeleted = (d: string): string => `已删除${d}的体重`;
+export const flBodyErr = (a: string, b: string, u: string): string => `体重要在 ${a} 到 ${b} ${u} 之间`;

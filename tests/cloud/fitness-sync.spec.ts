@@ -388,7 +388,7 @@ test("FIT-05 a training saved on one device appears on the other device's fitnes
     // B 不刷新：本周页今天有训练行；力量目标卡、训练历史、趋势图的最后一个点都是新值；草稿原样保留
     await expect(sp.locator(`#days .ent.wo[data-wo="${FROZEN_TODAY}"]`)).toHaveCount(1);
     const goals = await readLiftGoals(sp, ['l-fr1', 'l-fr2']);
-    expect(goals.find((g) => g.lift === 'l-fr1')?.value, 'the lift goal card shows the heaviest set of the new training').toBe('50');
+    expect(goals.find((g) => g.lift === 'l-fr1')?.value, 'the lift goal card shows the estimated PB of the new training (50 x 3 is 54.5)').toBe('54.5');
     expect((await readHistory(sp)).items[0]?.date, 'the newest history item is today').toBe(FROZEN_TODAY);
     const chart = (await readCharts(sp)).find((c) => c.lift === 'l-fr1');
     expect(chart?.pts[chart.pts.length - 1]?.v, 'the last point of the chart is the new value').toBe('50');
