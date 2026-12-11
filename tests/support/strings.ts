@@ -822,7 +822,7 @@ export const BTN_FL_DATE_GO = '丢掉并换日期';
 export const FC_TITLE = '趋势图';
 export const FC_DATA = '查看数据';
 // T_FC_METRIC、T_FC_RANGE（指标芯片和时间范围芯片的文字，键是 data-fc-metric / data-fc-range 的值）
-export const FC_METRIC = { max: '最大重量', e1rm: '估算单次最大', vol: '总训练量' } as const;
+export const FC_METRIC = { max: '最大重量', e1rm: '估算 PB', vol: '总训练量' } as const;
 export const FC_RANGE = { '1m': '最近 1 个月', '3m': '3 个月', '6m': '半年', '1y': '1 年', all: '全部' } as const;
 // T_FC_SUB、T_FC_REPS（图标题右侧小标；徒手动作改看次数）
 export const fcSub = (metric: keyof typeof FC_METRIC, unit: string): string =>
@@ -858,9 +858,13 @@ export const fcLivePage = (p: number, n: number, s: string): string => `第 ${p}
 export const fcLiveSwitch = (m: string, r: string): string => `已切换：${m}，${r}`;
 export const fcReadAt = (d: string, v: string, u: string): string => `${d}　${v} ${u}`;
 export const FC_MNOTE_MAX = '每个训练日取最重的一组。虚线是计划里的目标重量。';
-export const FC_MNOTE_E1RM = '按「重量 ×（1 + 次数 ÷ 30）」估算只做一次能举多重，只是估算。虚线是计划里的目标重量。';
+// T_FC_MNOTE.e1rm（quick-261208-wrm：改成平实说法，提 Wathan 公式）
+export const FC_MNOTE_E1RM = '按每组的重量和次数估算只做一次能举多重（Wathan 公式），每个训练日取最好的一组；次数越多越不准，只是估算。以前手填的记录按 1 次算。虚线是计划里的目标重量。';
 export const FC_MNOTE_VOL = '每个训练日所有组的「重量 × 次数」加起来。';
 export const FC_MNOTE_BW = '徒手动作（重量都是 0）改看次数。';
+// T_FC_MNOTE_TOT、T_FC_MNOTE_NEED（自重动作按体重加配重算；自重动作还没有体重记录时先看次数）
+export const FC_MNOTE_TOT = '自重动作按「体重 + 配重」算。';
+export const FC_MNOTE_NEED = '自重动作还没有体重记录，先看次数；记一次体重后，才能按「体重 + 配重」估算。';
 
 // ---- Phase 15-03：每周有氧总时长柱形图（应用里 T_FC_CD_*，逐字相同）----
 export const FC_CD_TITLE = '每周有氧总时长';

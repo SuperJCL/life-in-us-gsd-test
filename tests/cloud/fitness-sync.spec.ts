@@ -391,7 +391,7 @@ test("FIT-05 a training saved on one device appears on the other device's fitnes
     expect(goals.find((g) => g.lift === 'l-fr1')?.value, 'the lift goal card shows the estimated PB of the new training (50 x 3 is 54.5)').toBe('54.5');
     expect((await readHistory(sp)).items[0]?.date, 'the newest history item is today').toBe(FROZEN_TODAY);
     const chart = (await readCharts(sp)).find((c) => c.lift === 'l-fr1');
-    expect(chart?.pts[chart.pts.length - 1]?.v, 'the last point of the chart is the new value').toBe('50');
+    expect(chart?.pts[chart.pts.length - 1]?.v, 'the last point of the estimate chart is the new value (50 x 3 is 54.5)').toBe('54.5');
     expect(await readFl(sp), 'the unsaved draft is kept').toEqual([{ id: 'l-fr2', sets: [{ w: '20', r: '8' }] }]);
   } finally {
     await second.context.close();

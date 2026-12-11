@@ -13,7 +13,7 @@ const day = (lifts: Array<{ id: string; sets: Array<[number, number]> }>) => ({
   cardio: [],
 });
 
-test('FIT-03 seriesOf gives the heaviest set, the Epley estimate and the volume per training day and keeps hand-entered history only for the heaviest set (D-08, 15-CONTEXT)', async () => {
+test('FIT-03 seriesOf gives the heaviest set, the Wathan estimate and the volume per training day and keeps hand-entered history for the heaviest set and the estimate (D-08, 15-CONTEXT, quick-261208-wrm)', async () => {
   const { seriesOf, DEFAULT_PLAN } = loadAppPure(NAMES);
   const T = '2026-03-18';
   const state = {
@@ -40,14 +40,15 @@ test('FIT-03 seriesOf gives the heaviest set, the Epley estimate and the volume 
   ]);
   expect(max.any, 'max any').toBe(true);
 
-  // 估算单次最大：每组 w ×（1 + r ÷ 30）先取 1 位小数，再取当天最大；手填点不出现
+  // 估算 PB（Wathan，每组取 1 位小数，再取当天最大）：手填的点按 1 次，和 max 一样只在没有训练的日子出现一个（2026-02-20 的 18）
   const e1 = run('e1rm');
-  expect(e1.pts.map((p: any) => [p.date, p.v]), 'e1rm points').toEqual([
-    ['2026-03-02', 27],
-    ['2026-03-09', 28.5],
-    ['2026-03-16', 29.2],
+  expect(e1.pts.map((p: any) => [p.date, p.v, !!p.old]), 'e1rm points').toEqual([
+    ['2026-02-20', 18, true],
+    ['2026-03-02', 27.1, false],
+    ['2026-03-09', 28.7, false],
+    ['2026-03-16', 29.1, false],
   ]);
-  expect(e1.pts.some((p: any) => p.old), 'e1rm has no hand-entered point').toBe(false);
+  expect(e1.pts.filter((p: any) => p.old).length, 'e1rm has exactly one hand-entered point').toBe(1);
 
   // 总训练量：当天所有组 w × r 之和；手填点不出现
   const vol = run('vol');
@@ -62,8 +63,10 @@ test('FIT-03 seriesOf gives the heaviest set, the Epley estimate and the volume 
 test('FIT-03 seriesOf charts reps for a lift whose every set is 0, keeps the range start inclusive and the day before out, and orders points by date (D-09, D-11)', async () => {
   const { seriesOf, rangeStart, DEFAULT_PLAN } = loadAppPure(NAMES);
   const T = '2026-03-18';
+  // 示例计划里的引体现在是自重动作，它没有体重记录时的图在 pb.spec.ts 里；这里要看的是普通动作全是 0 的组，所以拿一份引体标成非自重的计划
+  const plan = { ...DEFAULT_PLAN, lifts: DEFAULT_PLAN.lifts.map((L: any) => (L.id === 'pull' ? { ...L, bw: false } : L)) };
   const pts = (s: any, id: string, metric: string, range = '1m', t = T) =>
-    plain(seriesOf(s, DEFAULT_PLAN, id, metric, range, t)).pts.map((p: any) => [p.date, p.v]);
+    plain(seriesOf(s, plan, id, metric, range, t)).pts.map((p: any) => [p.date, p.v]);
 
   // 徒手：全部组 w 为 0 → reps；max 和 e1rm 都是每天最多的次数，vol 是每天次数之和（乱序写入的天输出升序）
   const bw = {
@@ -73,7 +76,7 @@ test('FIT-03 seriesOf charts reps for a lift whose every set is 0, keeps the ran
       '2026-03-09': day([{ id: 'pull', sets: [[0, 7], [0, 7], [0, 3]] }]),
     },
   };
-  const r = plain(seriesOf(bw, DEFAULT_PLAN, 'pull', 'max', '1m', T));
+  const r = plain(seriesOf(bw, plan, 'pull', 'max', '1m', T));
   expect(r.mode, 'bodyweight mode').toBe('reps');
   expect(pts(bw, 'pull', 'max'), 'reps max, ascending by date').toEqual([['2026-03-02', 6], ['2026-03-09', 7], ['2026-03-16', 8]]);
   expect(pts(bw, 'pull', 'e1rm'), 'reps e1rm').toEqual([['2026-03-02', 6], ['2026-03-09', 7], ['2026-03-16', 8]]);
@@ -81,9 +84,9 @@ test('FIT-03 seriesOf charts reps for a lift whose every set is 0, keeps the ran
 
   // 有一组 w 大于 0 → weight；手填历史里有大于 0 的值也是 weight
   const withW = { workouts: { '2026-03-16': day([{ id: 'pull', sets: [[0, 5], [2.5, 8]] }]) } };
-  expect(plain(seriesOf(withW, DEFAULT_PLAN, 'pull', 'max', '1m', T)).mode, 'one weighted set').toBe('weight');
+  expect(plain(seriesOf(withW, plan, 'pull', 'max', '1m', T)).mode, 'one weighted set').toBe('weight');
   const withHist = { workouts: bw.workouts, lifts: { pull: { cur: 4, hist: [{ date: '2025-12-01', v: 4 }] } } };
-  expect(plain(seriesOf(withHist, DEFAULT_PLAN, 'pull', 'max', '1m', T)).mode, 'positive hand-entered value').toBe('weight');
+  expect(plain(seriesOf(withHist, plan, 'pull', 'max', '1m', T)).mode, 'positive hand-entered value').toBe('weight');
   // 判断看全部历史：范围里只剩全 0 的点，范围外有加重的组，仍是 weight
   const wide = {
     workouts: {
@@ -91,7 +94,7 @@ test('FIT-03 seriesOf charts reps for a lift whose every set is 0, keeps the ran
       '2026-03-16': day([{ id: 'pull', sets: [[0, 8]] }]),
     },
   };
-  expect(plain(seriesOf(wide, DEFAULT_PLAN, 'pull', 'max', '1m', T)).mode, 'mode ignores the range').toBe('weight');
+  expect(plain(seriesOf(wide, plan, 'pull', 'max', '1m', T)).mode, 'mode ignores the range').toBe('weight');
 
   // 范围起点
   expect(rangeStart('1m', T)).toBe('2026-02-18');

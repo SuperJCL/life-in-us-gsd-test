@@ -17,9 +17,9 @@ import {
   FC_HAND,
   FC_LEGEND,
   FC_METRIC,
-  FC_MNOTE_BW,
   FC_MNOTE_E1RM,
   FC_MNOTE_MAX,
+  FC_MNOTE_NEED,
   FC_MNOTE_VOL,
   FC_ONCE,
   FC_RANGE,
@@ -63,6 +63,7 @@ test('FIT-03 the fitness tab draws one line chart per lift in plan order with he
 }) => {
   await app.open({ seed: seed({ ...BENCH_DAYS, '2026-03-10': wo({ squat: [[30, 5]] }) }) });
   await gotoFitness(page);
+  await setMetric(page, 'max'); // 默认指标是估算 PB，这个用例看最大重量
 
   const charts = await readCharts(page);
   // 顺序同编辑计划（示例计划的四个力量项）
@@ -116,14 +117,14 @@ test('FIT-03 the metric chips switch every chart and the time range chips defaul
   await app.open({ seed: seed({ ...BENCH_DAYS, '2026-01-10': wo({ bench: [[15, 5]] }) }) });
   await gotoFitness(page);
 
-  // 三个指标芯片、五个范围芯片：默认「最大重量」和「最近 1 个月」按下，组标签是「指标」「时间范围」
+  // 三个指标芯片、五个范围芯片：默认「估算 PB」和「最近 1 个月」按下，组标签是「指标」「时间范围」
   await expect(page.locator('#fc [data-fc-metric]')).toHaveCount(3);
   await expect(page.locator('#fc [data-fc-range]')).toHaveCount(5);
-  await expect(page.locator('#fc [data-fc-metric="max"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#fc [data-fc-metric="e1rm"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#fc [data-fc-range="1m"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#fc .fc-seg').nth(0)).toHaveAttribute('aria-label', FC_GRP_METRIC);
   await expect(page.locator('#fc .fc-seg').nth(1)).toHaveAttribute('aria-label', FC_GRP_RANGE);
-  await expect(page.locator('#fc-mnote')).toHaveText(FC_MNOTE_MAX);
+  await expect(page.locator('#fc-mnote')).toHaveText(FC_MNOTE_E1RM);
   expect((await readCharts(page))[0].pts.map((p) => p.date), 'one month hides the January day').toEqual(['2026-03-02', '2026-03-09', '2026-03-16']);
 
   // 总训练量：每张图的小标都换了、目标虚线全部消失、说明和读屏播报跟着变
@@ -136,13 +137,14 @@ test('FIT-03 the metric chips switch every chart and the time range chips defaul
   await expect(page.locator('#fc-live')).toHaveText(fcLiveSwitch(FC_METRIC.vol, FC_RANGE['1m']));
   expect(charts[0].pts.map((p) => p.v), 'volume points').toEqual(['295', '360', '125']);
 
-  // 估算单次最大：点值是 Epley，目标线回来了
+  // 估算 PB：点值是 Wathan（20 × 8 和 22.5 × 6 取 27.1，22.5 × 8 是 28.7，25 × 5 是 29.1），目标线回来了
   await setMetric(page, 'e1rm');
   charts = await readCharts(page);
-  expect(charts[0].pts.map((p) => p.v), 'Epley points').toEqual(['27', '28.5', '29.2']);
+  expect(charts[0].pts.map((p) => p.v), 'Wathan points').toEqual(['27.1', '28.7', '29.1']);
   expect(charts[0].target, 'target line under the estimate').toBe(true);
   await expect(page.locator('#fc-mnote')).toHaveText(FC_MNOTE_E1RM);
   await setMetric(page, 'max');
+  await expect(page.locator('#fc-mnote')).toHaveText(FC_MNOTE_MAX);
 
   // 3 个月：一月的那天出现；选中项记在这台设备的 usj:fit:range
   await setRange(page, '3m');
@@ -150,13 +152,13 @@ test('FIT-03 the metric chips switch every chart and the time range chips defaul
   await expect(page.locator('#fc-live')).toHaveText(fcLiveSwitch(FC_METRIC.max, FC_RANGE['3m']));
   expect(await page.evaluate(() => localStorage.getItem('usj:fit:range'))).toBe('3m');
 
-  // 刷新：范围还是 3 个月，指标回到最大重量
+  // 刷新：范围还是 3 个月，指标回到估算 PB
   await setMetric(page, 'vol');
   await app.reload();
   await gotoFitness(page);
   await expect(page.locator('#fc [data-fc-range="3m"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#fc [data-fc-range="1m"]')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('#fc [data-fc-metric="max"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#fc [data-fc-metric="e1rm"]')).toHaveAttribute('aria-pressed', 'true');
   expect((await readCharts(page))[0].pts.length, 'January day is still shown after the reload').toBe(4);
 
   // 不认识的存储值回到 1 个月
@@ -231,6 +233,7 @@ test('FIT-03 a lift with no records, none in the range or a single point shows i
     }),
   });
   await gotoFitness(page);
+  await setMetric(page, 'max'); // 默认指标是估算 PB，这个用例看最大重量
   const c = Object.fromEntries((await readCharts(page)).map((x) => [x.lift, x]));
 
   // 从来没有记录
@@ -254,7 +257,8 @@ test('FIT-03 a lift with no records, none in the range or a single point shows i
   expect(c.pull.target, 'no target line for a bodyweight lift').toBe(false);
   expect(c.pull.pts.map((p) => [p.date, p.v]), 'most reps in a set per day').toEqual([['2026-03-09', '7'], ['2026-03-16', '8']]);
   expect(c.pull.read).toBe(fcRead('3月16日', '8', '次'));
-  await expect(page.locator('#fc-mnote')).toHaveText(FC_MNOTE_MAX + FC_MNOTE_BW);
+  // 示例计划里的引体是自重动作，没有体重记录：图改看次数，说明写「还没有体重记录」（页面上没有别的次数图，所以没有「重量都是 0」那句）
+  await expect(page.locator('#fc-mnote')).toHaveText(FC_MNOTE_MAX + FC_MNOTE_NEED);
 
   // 41 个训练日：只画折线和最后一个点；40 个训练日：全部画点
   const days = (n: number) => {
@@ -282,7 +286,7 @@ test('FIT-03 a lift with no records, none in the range or a single point shows i
   expect(b40.linePairs).toBe(40);
 });
 
-test('FIT-04 hand-entered lift history appears as hollow points on the heaviest-set chart with the legend and in the data table (15-CONTEXT)', async ({
+test('FIT-04 hand-entered lift history appears as hollow points on the heaviest-set and estimate charts with the legend and in the data table (15-CONTEXT, quick-261208-wrm)', async ({
   page,
   app,
 }) => {
@@ -304,6 +308,7 @@ test('FIT-04 hand-entered lift history appears as hollow points on the heaviest-
     ),
   });
   await gotoFitness(page);
+  await setMetric(page, 'max'); // 默认指标是估算 PB，先看最大重量
 
   let bench = (await readCharts(page))[0];
   // 手填的两天画空心点，和训练点在同一条折线上；和训练同一天的手填点不画
@@ -323,11 +328,15 @@ test('FIT-04 hand-entered lift history appears as hollow points on the heaviest-
   bench = (await readCharts(page))[0];
   expect(bench.sources, 'source column, newest first').toEqual([FC_SRC_HAND, FC_SRC_WO, FC_SRC_HAND]);
 
-  // 估算单次最大：没有空心点、没有图例
+  // 估算 PB：手填的点按 1 次，同样是空心点，和训练点（25 × 5 = 29.1）在同一条折线上，图例也在；和训练同一天的手填点不画
   await setMetric(page, 'e1rm');
   bench = (await readCharts(page))[0];
-  expect(bench.pts.some((p) => p.old), 'no hollow point under the estimate').toBe(false);
-  expect(bench.hasLegend, 'no legend under the estimate').toBe(false);
+  expect(bench.pts.map((p) => [p.date, p.v, p.old]), 'hollow points under the estimate').toEqual([
+    ['2026-03-01', '18', true],
+    ['2026-03-16', '29.1', false],
+    ['2026-03-17', '30', true],
+  ]);
+  expect(bench.hasLegend, 'legend under the estimate').toBe(true);
 });
 
 test('FIT-03 the charts carry no style attribute, show the value under the pointer and offer a data table for keyboard and screen reader users (A8)', async ({
@@ -336,6 +345,7 @@ test('FIT-03 the charts carry no style attribute, show the value under the point
 }) => {
   await app.open({ seed: seed(BENCH_DAYS) });
   await gotoFitness(page);
+  await setMetric(page, 'max'); // 默认指标是估算 PB，这个用例看最大重量
   expect(await fcStyled(page), 'no style attribute under #fc').toBe(0);
 
   // 指针：鼠标移到第一个点上，读数行换成那一点，竖线移过去，点放大到 r=6

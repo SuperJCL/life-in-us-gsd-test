@@ -7,6 +7,10 @@ import { loadAppPure } from '../../support/app-source';
 import { FROZEN_TODAY } from '../../support/constants';
 import {
   BTN_UNDO_DELETE,
+  FC_METRIC,
+  FC_MNOTE_E1RM,
+  FC_MNOTE_MAX,
+  FC_MNOTE_TOT,
   FW_NEED,
   flBodyErr,
   flBodyLabel,
@@ -14,13 +18,16 @@ import {
   flBodySaved,
   FL_BODY_HAVE,
   FL_BODY_NONE,
+  fcRead,
+  fcSub,
+  fcTarget,
   fwBodyweight,
   fwLast,
   fwPb,
   fwPbBwSet,
   fwPct,
 } from '../../support/strings';
-import { flAddLift, flBodyFill, flFillSet, flSave, gotoFitness, readBodyRow, readLiftGoals } from '../../support/fitness';
+import { flAddLift, flBodyFill, flFillSet, flSave, gotoFitness, readBodyRow, readCharts, readLiftGoals, setMetric } from '../../support/fitness';
 
 const plain = (v: any): any => (v === null || v === undefined ? v : JSON.parse(JSON.stringify(v)));
 const wo = (lifts: Record<string, Array<[number, number]>>) => ({
@@ -272,4 +279,138 @@ test('FIT-PB the body weight row uses the chosen unit, rejects out-of-range valu
   await page.locator('#fl-date').fill('2026-03-16');
   await expect.poll(async () => (await readBodyRow(page)).hint, { message: 'hint on another day' }).toBe(flBodyNear('3月10日', '154.3', 'lb'));
   expect((await readBodyRow(page)).value, 'no record on that day').toBe('');
+});
+
+test('FIT-PB seriesOf charts the Wathan estimate, counts hand-entered points as one rep and uses body plus added weight for bodyweight lifts in every metric', async () => {
+  const { seriesOf, DEFAULT_PLAN } = loadAppPure(['seriesOf', 'DEFAULT_PLAN']);
+  const run = (s: any, id: string, metric: string, p: any = DEFAULT_PLAN) => plain(seriesOf(s, p, id, metric, 'all', T));
+  const pts = (r: any) => r.pts.map((q: any) => (q.old ? [q.date, q.v, 'old'] : [q.date, q.v]));
+
+  // 普通力量项：每个训练日取估算最高的一组（Wathan）；手填的点按 1 次，只在有训练的日子之外出现，只在 max 和估算里画，总训练量里没有
+  const bench = {
+    workouts: {
+      '2026-03-02': wo({ bench: [[20, 8], [22.5, 6]] }),
+      '2026-03-09': wo({ bench: [[22.5, 8], [22.5, 8]] }),
+      '2026-03-16': wo({ bench: [[25, 5]] }),
+    },
+    lifts: { bench: { cur: 25, hist: [{ date: '2026-02-20', v: 18 }, { date: '2026-03-09', v: 21 }] } },
+  };
+  const be = run(bench, 'bench', 'e1rm');
+  expect(pts(be), 'bench estimate points').toEqual([['2026-02-20', 18, 'old'], ['2026-03-02', 27.1], ['2026-03-09', 28.7], ['2026-03-16', 29.1]]);
+  expect(be.mode, 'bench mode').toBe('weight');
+  expect(Object.prototype.hasOwnProperty.call(be, 'bw'), 'a normal lift has no bw key').toBe(false);
+  expect(pts(run(bench, 'bench', 'vol')), 'bench volume has no hand point').toEqual([['2026-03-02', 295], ['2026-03-09', 360], ['2026-03-16', 125]]);
+
+  // 自重动作有体重：每组按「体重 + 配重」算。3月2日用之后最早的体重 70，3月9日用 3月8日 的 71
+  const days = { '2026-03-02': wo({ pull: [[0, 8]] }), '2026-03-09': wo({ pull: [[5, 6], [0, 9]] }) };
+  const withBody = { workouts: days, body: { '2026-03-05': 70, '2026-03-08': 71 } };
+  const e = run(withBody, 'pull', 'e1rm');
+  expect([e.mode, e.bw], 'total weight mode').toEqual(['weight', 'tot']);
+  expect(pts(e), 'estimate of the total').toEqual([['2026-03-02', 89.4], ['2026-03-09', 93.2]]);
+  expect(pts(run(withBody, 'pull', 'max')), 'heaviest total').toEqual([['2026-03-02', 70], ['2026-03-09', 76]]);
+  expect(pts(run(withBody, 'pull', 'vol')), 'volume of totals').toEqual([['2026-03-02', 560], ['2026-03-09', 1095]]);
+
+  // 没有体重：每个指标都看次数，不从配重算出任何点（5 kg 的配重不会变成 6 或 6.4）
+  const noBody = { workouts: days };
+  for (const [metric, want] of [
+    ['e1rm', [['2026-03-02', 8], ['2026-03-09', 9]]],
+    ['max', [['2026-03-02', 8], ['2026-03-09', 9]]],
+    ['vol', [['2026-03-02', 8], ['2026-03-09', 15]]],
+  ] as const) {
+    const r = run(noBody, 'pull', metric);
+    expect([r.mode, r.bw], `${metric} without a body weight`).toEqual(['reps', 'need']);
+    expect(pts(r), `${metric} reps points`).toEqual(want);
+  }
+  const hist = run({ ...noBody, lifts: { pull: { hist: [{ date: '2026-02-01', v: 5 }] } } }, 'pull', 'max');
+  expect(pts(hist), 'a hand point adds nothing in reps mode').toEqual([['2026-03-02', 8], ['2026-03-09', 9]]);
+  const zero = run({ workouts: { '2026-03-16': wo({ pull: [[0, 8]] }) } }, 'pull', 'max');
+  expect([zero.mode, zero.bw], 'only zero sets without a body weight').toEqual(['reps', 'need']);
+  const future = run({ workouts: days, body: { '2026-03-25': 70 } }, 'pull', 'e1rm');
+  expect([future.mode, future.bw], 'a body weight after today counts as none').toEqual(['reps', 'need']);
+  // 从没训练过的自重动作：什么都不画，也不算「需要体重」
+  const empty = run({}, 'pull', 'e1rm');
+  expect([empty.mode, empty.any, Object.prototype.hasOwnProperty.call(empty, 'bw')], 'no training at all').toEqual(['weight', false, false]);
+});
+
+test('FIT-PB the lift goal card value equals the highest estimated PB point of the all-time chart for every kind of lift', async () => {
+  const { liftNow, seriesOf, DEFAULT_PLAN } = loadAppPure(['liftNow', 'seriesOf', 'DEFAULT_PLAN']);
+  const bench = DEFAULT_PLAN.lifts.find((L: any) => L.id === 'bench');
+  const pull = DEFAULT_PLAN.lifts.find((L: any) => L.id === 'pull');
+  const custom = { id: 'l-c', n: 'SYNTH-c', unit: 'kg', def: 10, target: 80 };
+  const lbs = { id: 'l-p', n: 'SYNTH-lbs', unit: 'lbs', bw: true, def: 45, target: 300 };
+  const reps = { id: 'l-r', n: 'SYNTH-reps', unit: '次', def: 5, target: 20 };
+  const check = (s: any, L: any) => {
+    const now = plain(liftNow(s, L, T));
+    const chart = plain(seriesOf(s, { lifts: [L] }, L.id, 'e1rm', 'all', T));
+    return { est: now.est, v: now.v, top: Math.max(...chart.pts.map((p: any) => p.v)), mode: chart.mode };
+  };
+
+  // 训练 + 比训练更高的手填点
+  const a = check({ workouts: { '2026-03-16': wo({ bench: [[40, 3]] }) }, lifts: { bench: { hist: [{ date: '2026-02-01', v: 50 }] } } }, bench);
+  expect([a.est, a.v, a.top], 'bench with a higher hand point').toEqual([true, 50, 50]);
+  // 自重动作有体重（kg）
+  const b = check({ workouts: { '2026-01-19': wo({ pull: [[0, 8]] }), '2026-03-16': wo({ pull: [[0, 10]] }) }, body: { '2026-03-01': 70 } }, pull);
+  expect([b.est, b.v, b.top], 'pull with a body weight').toEqual([true, 94.3, 94.3]);
+  // 自重动作的单位是 lbs
+  const c = check({ workouts: { '2026-03-16': wo({ 'l-p': [[0, 10]] }) }, body: { '2026-03-01': 70 } }, lbs);
+  expect([c.est, c.v, c.top], 'lbs bodyweight lift').toEqual([true, 207.9, 207.9]);
+  // 自定义的 kg 力量项，最好的是训练
+  const d = check({ workouts: { '2026-03-02': wo({ 'l-c': [[30, 5]] }), '2026-03-16': wo({ 'l-c': [[20, 5]] }) }, lifts: { 'l-c': { hist: [{ date: '2026-02-01', v: 20 }] } } }, custom);
+  expect([d.est, d.v, d.top], 'custom kg lift').toEqual([true, 35, 35]);
+  // 单位是「次」：不估算，卡片保持原来的值
+  const e = check({ workouts: { '2026-03-16': wo({ 'l-r': [[10, 8]] }) } }, reps);
+  expect([e.est, e.v], 'a lift counted in reps is not an estimate').toEqual([false, 10]);
+
+  // 自重动作没有体重：卡片是记录的最大配重 5，不是估算；图是次数，单点 10
+  const s = { workouts: { '2026-03-16': wo({ pull: [[5, 8], [0, 10]] }) } };
+  const now = plain(liftNow(s, pull, T));
+  expect([now.est, now.v], 'pull without a body weight shows the recorded added weight').toEqual([false, 5]);
+  const chart = plain(seriesOf(s, DEFAULT_PLAN, 'pull', 'e1rm', 'all', T));
+  expect([chart.mode, chart.bw, chart.pts.map((p: any) => [p.date, p.v])], 'and the chart is in reps').toEqual(['reps', 'need', [['2026-03-16', 10]]]);
+});
+
+test('FIT-PB the charts open on the estimated PB, explain the estimate and chart a bodyweight lift as total weight once a body weight exists', async ({ page, app }) => {
+  await app.open({
+    seed: {
+      _synthetic: true,
+      workouts: { '2026-02-23': wo({ pull: [[0, 8]] }), '2026-03-16': wo({ pull: [[0, 10]], bench: [[25, 5]] }) },
+      body: { '2026-03-01': 70 },
+    },
+  });
+  await gotoFitness(page);
+  const pullChart = async () => (await readCharts(page)).find((c) => c.lift === 'pull')!;
+  const note = () => page.locator('#fc-mnote');
+
+  // 芯片顺序：估算 PB、最大重量、总训练量；默认按下估算 PB
+  const chips = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('#fc [data-fc-metric]')).map((b) => [b.dataset.fcMetric, b.getAttribute('aria-pressed'), b.textContent]),
+  );
+  expect(chips, 'metric chips in order').toEqual([
+    ['e1rm', 'true', FC_METRIC.e1rm],
+    ['max', 'false', FC_METRIC.max],
+    ['vol', 'false', FC_METRIC.vol],
+  ]);
+  await expect(note(), 'estimate note names the formula and says bodyweight lifts use body plus added weight').toHaveText(FC_MNOTE_E1RM + FC_MNOTE_TOT);
+
+  // 引体的估算曲线画总重量：体重 70 kg，8 个 89.4、10 个 94.3，目标线 100 kg
+  let pull = await pullChart();
+  expect(pull.mode, 'pull mode').toBe('weight');
+  expect(pull.sub, 'pull sub label').toBe(fcSub('e1rm', 'kg'));
+  expect(pull.pts.map((p) => [p.date, p.v]), 'pull estimate points').toEqual([['2026-02-23', '89.4'], ['2026-03-16', '94.3']]);
+  expect(pull.targetText, 'pull target line').toBe(fcTarget('100', 'kg'));
+  expect(pull.read, 'pull reading').toBe(fcRead('3月16日', '94.3', 'kg'));
+
+  // 最大重量和总训练量也是总重量：徒手最重的总重量是体重 70，总训练量 70 × 8 = 560、70 × 10 = 700
+  await setMetric(page, 'max');
+  pull = await pullChart();
+  expect(pull.pts.map((p) => p.v), 'pull heaviest total').toEqual(['70', '70']);
+  await expect(note()).toHaveText(FC_MNOTE_MAX + FC_MNOTE_TOT);
+  await setMetric(page, 'vol');
+  pull = await pullChart();
+  expect(pull.pts.map((p) => p.v), 'pull volume of totals').toEqual(['560', '700']);
+
+  // 刷新后回到估算 PB
+  await app.reload();
+  await gotoFitness(page);
+  await expect(page.locator('#fc [data-fc-metric="e1rm"]')).toHaveAttribute('aria-pressed', 'true');
 });

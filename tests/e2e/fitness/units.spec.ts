@@ -22,7 +22,7 @@ import {
   wuAltText,
   wuLive,
 } from '../../support/strings';
-import { flAddLift, flError, flFillSet, flSave, gotoFitness, readCharts, readFl, readLiftGoals, savedWorkouts } from '../../support/fitness';
+import { flAddLift, flError, flFillSet, flSave, gotoFitness, readCharts, readFl, readLiftGoals, savedWorkouts, setMetric } from '../../support/fitness';
 
 const plain = (v: any): any => (v === null || v === undefined ? v : JSON.parse(JSON.stringify(v)));
 const wo = (lifts: Record<string, Array<[number, number]>>) => ({
@@ -325,7 +325,8 @@ test('FIT-UNIT the log form, history and charts use the chosen unit, a lift coun
   expect(hist[1], 'reps history line unchanged').toEqual([fhLiftLine('SYNTH-reps', '10 × 8'), '']);
   expect(hist[2], 'lbs history line in lb').toEqual([fhLiftUnitLine('SYNTH-lbs', 'lbs', '135 × 5'), '≈ 61.2 kg']);
 
-  // 趋势图：只显示所选单位
+  // 趋势图：只显示所选单位（默认指标是估算 PB，这里看最大重量）
+  await setMetric(page, 'max');
   const bench = (await readCharts(page)).find((c) => c.lift === 'bench')!;
   expect(bench.sub, 'chart sub').toBe(fcSub('max', 'lb'));
   expect(bench.targetText, 'chart target label').toBe(fcTarget('88.2', 'lb'));
