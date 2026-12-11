@@ -5,10 +5,10 @@ milestone_name: 多账号云端版（Multi-account Cloud）
 current_phase: 16
 status: completed
 stopped_at: Phase 16 complete — all phases complete
-last_updated: "2026-11-22T17:43:00.848Z"
+last_updated: "2026-12-11T07:25:06.342Z"
 last_activity: 2026-11-22
 last_activity_desc: Phase 16 complete
-state_head: a271e41c328d06f0d8d9ae8304ebab39ec7d9047
+state_head: 811a41758c7057d2716945539828146ff66a3c11
 progress:
   total_phases: 11
   completed_phases: 11
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-11-22 after Phase 16)
 Phase: 16
 Plan: Not started
 Status: All phases complete
-Last activity: 2026-11-22 — Phase 16 complete
+Last activity: 2026-12-10 - Completed quick task 261208-wrm: 健身页估算 PB（Wathan）、体重记录、自重动作按体重加配重
 
 Progress: [██████████] 100%
 
@@ -493,6 +493,7 @@ Phase 13 要点（完整记录在 PROJECT.md Key Decisions）：
 | 9 | 修 15-UI-REVIEW 的 3 处：训练历史的展开指示、窄屏保存栏顺序、375px 力量目标卡两列（427395e） | 2026-11-16 | 427395e | — |
 | 261117-lwq | 修 13-REVIEW 的 WR-04（迁移清单自动收集，server-check C-23）和 IN-01（恢复演练导入后模式 --with-real-data） | 2026-11-17 | d6dc94e | [261117-lwq-13-review-wr-04-in-01](./quick/261117-lwq-13-review-wr-04-in-01/) |
 | 261121-uax | 健身页的重量支持磅（lb）和公斤（kg）：一个开关管记录和显示，所选单位大字、换算小字，设置跟账号走 | 2026-11-21 | fc04926 | [261121-uax-lb-kg](./quick/261121-uax-lb-kg/) |
+| 261208-wrm | 健身页的力量目标和趋势图改用估算 PB（Wathan 公式）：记录区可记体重，引体等自重动作按体重加配重估算总重量，卡片显示历史最好，趋势图默认看估算 PB | 2026-12-10 | 811a417 | [261208-wrm-fitness-estimated-pb-bodyweight-pull-up-](./quick/261208-wrm-fitness-estimated-pb-bodyweight-pull-up-/) |
 
 ### Roadmap Evolution
 
