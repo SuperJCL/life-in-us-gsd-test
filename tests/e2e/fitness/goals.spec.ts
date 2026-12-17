@@ -11,7 +11,9 @@ import {
   FW_NOTE_BTN,
   FW_NEED,
   FW_NO_TRAINING,
+  FW_NO_VALUE,
   FW_REACHED,
+  FW_REPS_UNIT,
   TAB_LABELS,
   fwBodyweight,
   fwDaysAria,
@@ -144,8 +146,8 @@ test('FIT-01 the current value of a lift is its best estimated PB, with the reac
   expect(dead.dataW, 'dead data-w').toBe(50);
   expect(dead.captions?.slice(0, 2), 'dead captions').toEqual([fwPct(50), FW_NO_TRAINING]);
 
-  // pull：最近一次训练全是 0 × 次，还没有体重记录：当前值 0，不显示进度条，说明里加「徒手完成，最多 10 次」和记一次体重的提示
-  expect(pull.value, 'pull value').toBe('0');
+  // pull：最近一次训练全是 0 × 次，还没有体重记录：大数字是最多的次数 10，不显示进度条，说明里加「徒手完成，最多 10 次」和记一次体重的提示
+  expect([pull.value, pull.unit], 'pull value is the most reps of the last training').toEqual(['10', ' ' + FW_REPS_UNIT]);
   expect(pull.dataW, 'no progress bar without a body weight').toBe(null);
   expect(pull.captions?.slice(0, 3), 'pull captions').toEqual([fwLast('3月10日'), fwBodyweight(10), FW_NEED]);
 
@@ -307,6 +309,30 @@ test('FIT-01 the goals tab no longer shows lift cards and archived lifts stay re
   await gotoFitness(page);
   expect((await readLiftGoals(page, ALL_LIFT_IDS)).map((c) => c.lift), 'active lifts only').toEqual(['bench', 'dead', 'pull']);
   expect(await flChipIds(page), 'no chip for the archived lift').not.toContain('lift:squat');
+});
+
+test('FIT-01 an archived bodyweight lift without a body weight shows its most reps or a dash and an empty bar, never the added weight against the total target (quick-261217-d0f)', async ({ page, app }) => {
+  // 本地版没有编辑计划入口：只在内存里把示例计划的 pull、squat 设成已归档，squat 再按自重动作处理
+  await serveAppVariant(page, [
+    {
+      find: 'function normalizePlan(',
+      replace:
+        'DEFAULT_PLAN.lifts.find(L=>L.id==="pull").archived=true;DEFAULT_PLAN.lifts.find(L=>L.id==="squat").archived=true;DEFAULT_PLAN.lifts.find(L=>L.id==="squat").bw=true;\nfunction normalizePlan(',
+    },
+  ]);
+  await app.open({
+    seed: { _synthetic: true, workouts: { '2026-03-16': wo({ pull: [[5, 8]] }) }, lifts: { squat: { cur: 4, hist: [{ date: '2026-03-02', v: 4 }] } } },
+  });
+  await gotoGoals(page);
+  await page.locator('#goalsArch > summary').click();
+  const read = (id: string) =>
+    page.evaluate((i) => {
+      const el = document.querySelector(`#goalsArch [data-arch="l:${i}"]`);
+      return { lv: el?.querySelector('.lv')?.textContent ?? null, w: el?.querySelector('.lbar i')?.getAttribute('data-w') ?? null };
+    }, id);
+  // pull：有训练、没有体重，最多 8 次（配重 5 不显示），进度条是 0；squat：只有手填点，一字线，进度条是 0
+  expect(await read('pull'), 'archived pull line').toEqual({ lv: '8 ' + FW_REPS_UNIT + ' / 100 kg', w: '0' });
+  expect(await read('squat'), 'archived squat line').toEqual({ lv: FW_NO_VALUE + ' / 50 kg', w: '0' });
 });
 
 test('FIT-01 every lift goal card on the fitness tab shows the value, target, progress and caption consistent with the fixture (D-15)', async ({

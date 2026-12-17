@@ -501,9 +501,9 @@ test('FIT-PB a body weight recorded on one device is uploaded with the state and
     await gotoFitness(sp);
     await expect.poll(() => app.fake.connectionCount(), { message: '两台设备都订阅了实时事件' }).toBe(2);
 
-    // 还没有体重：B 的卡片是 0，提示记一次体重
+    // 还没有体重：B 的卡片是最多的次数 10，提示记一次体重
     const cardOf = async (p: Page) => (await readLiftGoals(p, ['l-fb1'])).find((g) => g.lift === 'l-fb1');
-    expect((await cardOf(sp))?.value, 'device B before the body weight').toBe('0');
+    expect((await cardOf(sp))?.value, 'device B before the body weight').toBe('10');
     expect((await cardOf(sp))?.captions, 'device B asks for a body weight').toContain(FW_NEED);
 
     // A 在记录区记 70 kg：随 state 上传

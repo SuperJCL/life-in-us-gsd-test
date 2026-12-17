@@ -845,6 +845,8 @@ export const fcAria = (n: string, m: string, r: string, c: number, l: string, h:
 // T_FC_EMPTY_NONE、T_FC_EMPTY_RANGE、T_FC_ONCE、T_FC_LEGEND（图的三种空状态和手填点图例）
 export const fcEmptyNone = (n: string): string => `还没有${n}的训练记录。记一次训练后，这里会出现曲线。`;
 export const FC_EMPTY_RANGE = '这段时间没有记录，可以选更长的时间范围。';
+// T_FC_EMPTY_NEED（quick-261217-d0f：自重动作没有体重、没有训练，只有以前手填的点时，图的空状态；换更长的范围没有用）
+export const FC_EMPTY_NEED = '还没有训练记录。以前手填的记录要先记一次体重，按「体重 + 配重」换算后才会画在这里。';
 export const FC_ONCE = '只有一次记录，再练几次就能看出变化。';
 export const FC_LEGEND = '空心点是以前手填的记录，没有次数。';
 
@@ -1006,6 +1008,9 @@ export const FL_ERR_WCONV = '换算成这个动作自己的单位后超过 1000'
 // ---- quick-261208-wrm：估算 PB 和体重（应用里 T_FW_*、T_FL_BW_*，逐字相同）----
 // T_FW_NEED（自重动作还没有体重记录时，力量目标卡上的提示）
 export const FW_NEED = '记一次体重后，才能按「体重 + 配重」估算';
+// T_FW_REPS_U、T_FW_NONE（quick-261217-d0f：自重动作没有体重时，卡片大数字后面的「次」；没有训练、只有手填点时大数字是一字线）
+export const FW_REPS_UNIT = '次';
+export const FW_NO_VALUE = '—';
 // T_FW_PB_HAND（估算依据：以前手填的记录）
 export const FW_PB_HAND = '以前手填的记录';
 // T_FW_PB（估算依据一行；d 是 md() 的结果，s 是一组的文字，中间是全角空格）
