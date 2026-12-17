@@ -143,3 +143,14 @@ key-decisions:
 
 - 文件存在：`us-journey-tracker.html`、`tests/e2e/fitness/pb.spec.ts`、本文件。
 - 提交存在：`9dc0ab7`、`ead1425`、`811a417`，都是 HEAD 的祖先；`git status` 里没有未提交的代码改动（只有不属于本任务的未跟踪文件）。
+
+## 上线（2026-12-16）
+
+- 构建：`node deploy/build-site.mjs` 得到 BUILD_VERSION `739aa048b51a`（线上旧版本 `f99fb5fa3d7d`），`verify-site --check-bundle` 输出 BUNDLE OK (9 checks)。和上次发布的 `SHA256SUMS` 相比只变了 `BUILD_VERSION`、`server/nginx/usj-csp.conf`（页面内联块的哈希）、`site/index.html`、`site/sw.js`；`deploy/` 代码自上次发布以来没改。
+- 上线前只读状态：`SITE_VERSION=f99fb5fa3d7d`、`PB_SERVICE_ACTIVE=active`、`PB_HEALTH=ok`、`NGINX_TEST=ok`、`UPLOAD_DIRS=0`。
+- 批准清单：13 行（`SHA256SUMS` 自身 `111b3577…0086c` 加 `BUILD_VERSION`、`server/06-install-site.sh`、`server/nginx/usj-csp.conf` 和 9 个 `site/` 文件），只运行 06，不运行 03（没有迁移、钩子和环境变量的变化）。命令文件 sha256 `f30e5d4b…8a2f`，做法和 quick-261121-uax 的上线相同。
+- 所有者批准：2026-12-16 展示清单、四个变化文件的白话说明和六条命令，所有者回复「批准」后按编号执行。
+- 结果：命令 1、2 正常（本机核对 13 行 OK）；命令 3 `UPLOAD_CHECK=ok FILES=13`；命令 4（06）`SITE_VERSION=739aa048b51a`、`SITE_FILES=9`、`SITE_SWAP=done`、`CSP_CONF=installed`、`CSP_TRANSITION=done`、`NGINX_RELOAD=done`；命令 5 删除上传目录；命令 6 `VERIFY OK (19 checks)`，第一次运行即通过。
+- 之后的只读状态（约 07:34 UTC）：`SITE_VERSION=739aa048b51a`、`PB_SERVICE_ACTIVE=active`、`PB_HEALTH=ok`、`NGINX_TEST=ok`、`UPLOAD_DIRS=0`。PocketBase 全程没有停，账号数据没有动。
+- 所有输出都经过 `tools/privacy/redact.mjs`，`--check` 干净。
+- 还要所有者做：每台设备点「有新版本」更新后，在「编辑计划」里确认引体勾了「自重动作」，把目标和起始值改成「体重 + 配重」的总重量，然后记一次体重。
