@@ -117,3 +117,14 @@ IN-01 到 IN-04 没碰。没有部署：上线是另一步，要所有者批准�
 ## Self-Check: PASSED
 
 三个提交都在当前分支，`APP_SHA256` 与应用文件一致，两个套件的 REPORT 都是 OK。
+
+## 上线（2026-12-17）
+
+- 构建：`node deploy/build-site.mjs` 得到 BUILD_VERSION `9f99916500ee`（线上旧版本 `739aa048b51a`），`verify-site --check-bundle` 输出 BUNDLE OK (9 checks)。和上次发布的 `SHA256SUMS` 相比只变了 `BUILD_VERSION`、`server/nginx/usj-csp.conf`（页面内联块的哈希）、`site/index.html`、`site/sw.js`；`deploy/` 代码、迁移和钩子没改。
+- 上线前只读状态：`SITE_VERSION=739aa048b51a`、`PB_SERVICE_ACTIVE=active`、`PB_HEALTH=ok`、`NGINX_TEST=ok`、`UPLOAD_DIRS=0`。
+- 批准清单：13 行（`SHA256SUMS` 自身 `516236a8…80e15e` 加 `BUILD_VERSION`、`server/06-install-site.sh`、`server/nginx/usj-csp.conf` 和 9 个 `site/` 文件），只运行 06，不运行 03。命令文件 sha256 `b1856cb4…16df79`，做法和 quick-261208-wrm 的上线相同。
+- 所有者批准：2026-12-17 展示清单和六条命令，所有者选择「批准」后按编号执行。
+- 结果：命令 1、2 正常（本机核对 13 行 OK）；命令 3 `UPLOAD_CHECK=ok FILES=13`；命令 4（06）`SITE_VERSION=9f99916500ee`、`SITE_FILES=9`、`SITE_SWAP=done`、`CSP_CONF=installed`、`CSP_TRANSITION=done`、`NGINX_RELOAD=done`；命令 5 删除上传目录；命令 6 `VERIFY OK (19 checks)`，第一次运行即通过。
+- 之后的只读状态（约 18:23 UTC）：`SITE_VERSION=9f99916500ee`、`PB_SERVICE_ACTIVE=active`、`PB_HEALTH=ok`、`NGINX_TEST=ok`、`UPLOAD_DIRS=0`。PocketBase 全程没有停，账号数据没有动。
+- 所有输出都经过 `tools/privacy/redact.mjs`，`--check` 干净。
+- 还要所有者做：每台设备点「有新版本」更新。
