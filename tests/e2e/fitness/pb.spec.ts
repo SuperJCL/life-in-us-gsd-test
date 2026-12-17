@@ -11,7 +11,11 @@ import {
   FC_MNOTE_E1RM,
   FC_MNOTE_MAX,
   FC_MNOTE_TOT,
+  FC_SRC_HAND,
+  FC_SRC_WO,
   FW_NEED,
+  FW_PB_HAND,
+  FW_REACHED,
   FW_TGT_LOW,
   flBodyErr,
   flBodyLabel,
@@ -453,4 +457,68 @@ test('FIT-PB a bodyweight lift whose target is not above the body weight shows a
   expect(pull.target, 'pull target is the old added-weight value').toBe('目标 12 kg');
   expect(pull.captions, 'pull card carries the hint').toContain(FW_TGT_LOW);
   expect(bench.captions, 'bench card has no hint').not.toContain(FW_TGT_LOW);
+});
+
+test('FIT-PB hand-entered points on the same date are merged to the largest value, so the lift goal card and every chart metric read the same point', async () => {
+  const { liftData, liftNow, seriesOf, DEFAULT_PLAN } = loadAppPure(['liftData', 'liftNow', 'seriesOf', 'DEFAULT_PLAN']);
+  const bench = DEFAULT_PLAN.lifts.find((L: any) => L.id === 'bench');
+  const pull = DEFAULT_PLAN.lifts.find((L: any) => L.id === 'pull');
+  const pts = (r: any) => r.pts.map((q: any) => (q.old ? [q.date, q.v, 'old'] : [q.date, q.v]));
+  const series = (s: any, id: string, metric: string) => plain(seriesOf(s, DEFAULT_PLAN, id, metric, 'all', T));
+
+  // 同一天两条手填点，不论谁先谁后，只留大的那条：liftData、卡片的值和两个曲线指标都读同一个点
+  for (const order of [[45, 50], [50, 45]]) {
+    const s = { workouts: { '2026-03-16': wo({ bench: [[40, 3]] }) }, lifts: { bench: { cur: 45, hist: order.map((v) => ({ date: '2026-02-01', v })) } } };
+    const tag = `hand points in order ${order.join(',')}`;
+    expect(plain(liftData(s, bench, 'bench', T).hist), `${tag}: merged hist`).toEqual([{ date: '2026-02-01', v: 50, a: 50 }]);
+    expect(plain(liftNow(s, bench, T)), `${tag}: card`).toEqual({
+      v: 50,
+      date: '2026-03-16',
+      bare: false,
+      reps: 0,
+      est: true,
+      need: false,
+      pb: { date: '2026-02-01', w: 50, r: 1, old: true },
+    });
+    expect(pts(series(s, 'bench', 'e1rm')), `${tag}: estimate points`).toEqual([['2026-02-01', 50, 'old'], ['2026-03-16', 43.6]]);
+    expect(pts(series(s, 'bench', 'max')), `${tag}: heaviest points`).toEqual([['2026-02-01', 50, 'old'], ['2026-03-16', 40]]);
+  }
+
+  // 自重动作有体重（总重量口径）：同一天体重相同，加配重 30 的总重量 100 比配重 4 的 74 大
+  const s = {
+    workouts: { '2026-03-16': wo({ pull: [[0, 8]] }) },
+    body: { '2026-03-01': 70 },
+    lifts: { pull: { hist: [{ date: '2026-02-01', v: 4 }, { date: '2026-02-01', v: 30 }] } },
+  };
+  expect(plain(liftData(s, pull, 'pull', T).hist), 'bodyweight lift: merged hist').toEqual([{ date: '2026-02-01', v: 100, b: 70, a: 30 }]);
+  const now = plain(liftNow(s, pull, T));
+  expect([now.v, now.est, now.pb], 'bodyweight lift: card').toEqual([100, true, { date: '2026-02-01', w: 30, r: 1, old: true, b: 70 }]);
+  const e = series(s, 'pull', 'e1rm');
+  expect(pts(e), 'bodyweight lift: estimate points').toEqual([['2026-02-01', 100, 'old'], ['2026-03-16', 89.4]]);
+  expect(now.v, 'card equals the top estimate point').toBe(Math.max(...e.pts.map((q: any) => q.v)));
+});
+
+test('FIT-PB two hand-entered points on one date show the larger one on the lift goal card, on the estimate and heaviest-set charts and once in the data table', async ({ page, app }) => {
+  await app.open({
+    seed: {
+      _synthetic: true,
+      workouts: { '2026-03-16': wo({ bench: [[40, 3]] }) },
+      lifts: { bench: { cur: 45, hist: [{ date: '2026-03-02', v: 45 }, { date: '2026-03-02', v: 50 }] } },
+    },
+  });
+  await gotoFitness(page);
+  const bench = (await readLiftGoals(page, LIFT_IDS)).find((c) => c.lift === 'bench')!;
+  expect(bench.value, 'bench card value is the larger hand point').toBe('50');
+  expect(bench.captions?.slice(0, 3), 'bench captions').toEqual([fwPct(100) + '　' + FW_REACHED, fwLast('3月16日'), fwPb('3月2日', FW_PB_HAND)]);
+
+  const benchChart = async () => (await readCharts(page)).find((c) => c.lift === 'bench')!;
+  let ch = await benchChart();
+  expect(ch.pts.map((p) => [p.date, p.v, p.old]), 'estimate points').toEqual([['2026-03-02', '50', true], ['2026-03-16', '43.6', false]]);
+  await page.locator('#fc figure.fc[data-lift="bench"] .fc-data summary').click();
+  ch = await benchChart();
+  expect([ch.rows, ch.sources], 'one table row per date').toEqual([2, [FC_SRC_WO, FC_SRC_HAND]]);
+
+  await setMetric(page, 'max');
+  ch = await benchChart();
+  expect(ch.pts.map((p) => [p.date, p.v, p.old]), 'heaviest-set points').toEqual([['2026-03-02', '50', true], ['2026-03-16', '40', false]]);
 });

@@ -973,7 +973,7 @@ function trainDays(s,from,to){
 }
 /* quick-261208-wrm：卡片（liftNow）和趋势图（seriesOf）共用的取数，所以卡片的数永远是估算曲线上的一个点。t 是今天；晚于 t 的训练、手填点、体重都不算。
    bw：自重动作（isBw）有体重记录时是 "tot"（每组总重量 = 体重换成力量项自己的单位 + 配重，体重取训练当天及之前最近一条，没有就取之后最早一条），有训练但一条体重也没有时是 "need"（不估算，也不拿配重去估算；还没训练过就还是 null，空图和卡片的起始值照旧），其余是 null；
-   days：有这个动作（且有组）的训练日，日期升序，每组 {w,r,a}，w 是用来估算的重量（tot 时是总重量，b 是当时的体重），a 是记录的重量；hist：手填的旧点 {date,v,a}（tot 时 v 是总重量，带 b）；
+   days：有这个动作（且有组）的训练日，日期升序，每组 {w,r,a}，w 是用来估算的重量（tot 时是总重量，b 是当时的体重），a 是记录的重量；hist：手填的旧点 {date,v,a}（tot 时 v 是总重量，带 b），同一天只留 v 最大的一条（tot 时同一天体重相同，v 大就是配重大），所以卡片的历史最好和趋势图画的是同一个点；
    reps：不是 tot、有训练、所有训练组重量都是 0、手填里没有大于 0 的值（徒手动作改看次数）。只读，不写 state */
 function liftData(s,L,id,t){
   const wm=woMap(s),fin=v=>typeof v==="number"&&isFinite(v),k=L?wuKind(L.unit):null,bwl=!!(L&&k&&isBw(L)),ks=bwl?bodyKeys(s,t):[];
@@ -988,7 +988,9 @@ function liftData(s,L,id,t){
   days.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
   const need=bwl&&!ks.length&&days.length>0;
   const H=s&&isObj(s.lifts)&&isObj(s.lifts[id])&&Array.isArray(s.lifts[id].hist)?s.lifts[id].hist:[];
-  const hist=H.filter(h=>isObj(h)&&realDate(h.date)&&fin(h.v)&&h.date<=t).map(h=>{if(bw!=="tot")return {date:h.date,v:h.v,a:h.v};const o=tot(h.date,h.v);return {date:h.date,v:o.w,b:o.b,a:h.v}});
+  const hm=new Map();
+  H.filter(h=>isObj(h)&&realDate(h.date)&&fin(h.v)&&h.date<=t).map(h=>{if(bw!=="tot")return {date:h.date,v:h.v,a:h.v};const o=tot(h.date,h.v);return {date:h.date,v:o.w,b:o.b,a:h.v}}).forEach(h=>{const o=hm.get(h.date);if(!o||h.v>o.v)hm.set(h.date,h)});
+  const hist=[...hm.values()];
   const reps=bw!=="tot"&&days.length>0&&days.every(x=>x.sets.every(z=>z.a===0))&&!hist.some(h=>h.a>0);
   return {k,bw:need?"need":bw,days,hist,reps};
 }
